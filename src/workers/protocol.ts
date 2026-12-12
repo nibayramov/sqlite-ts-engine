@@ -4,7 +4,7 @@ import type {
   NewColumnDraft,
   QueryResult,
   SchemaItem,
-} from '../lib/sqlite';
+} from 'sqlite-ts-engine';
 import type { LocalFileHandleLike } from '../services/localFileSync';
 
 interface TablePageQuery {

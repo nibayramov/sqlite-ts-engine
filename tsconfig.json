@@ -15,7 +15,12 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "types": ["bun"]
+    "types": ["bun"],
+    "paths": {
+      "sqlite-ts-engine": ["./src/lib/sqlite/index.ts"],
+      "sqlite-ts-engine/node": ["./src/lib/sqlite/node.ts"],
+      "sqlite-ts-engine/browser": ["./src/lib/sqlite/browser.ts"]
+    }
   },
   "include": ["src", "scripts", "tests", "benchmark"]
 }

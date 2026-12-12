@@ -3,7 +3,7 @@ import {
   queryTablePage,
   readSchema,
   type SQLQueryBindings,
-} from '../lib/sqlite';
+} from 'sqlite-ts-engine';
 import type { LocalFileHandleLike } from '../services/localFileSync';
 import {
   buildRowWhereClause,

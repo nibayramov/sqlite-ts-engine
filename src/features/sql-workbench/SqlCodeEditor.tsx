@@ -15,7 +15,7 @@ import {
 } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { memo, useEffect, useMemo, useRef } from 'react';
-import type { SchemaItem } from '../../lib/sqlite';
+import type { SchemaItem } from 'sqlite-ts-engine';
 
 interface SqlCodeEditorProps {
   value: string;

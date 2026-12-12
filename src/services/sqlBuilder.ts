@@ -5,7 +5,7 @@ import type {
   NewColumnDraft,
   QueryResult,
   SQLQueryBindings,
-} from '../lib/sqlite';
+} from 'sqlite-ts-engine';
 import { quoteIdent } from '../lib/sqlite/schema/sqlFormat';
 import { splitSqlStatements } from '../lib/sqlite/sql/tokenizer';
 

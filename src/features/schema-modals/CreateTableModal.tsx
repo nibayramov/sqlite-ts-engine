@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { memo, useState } from 'react';
-import type { NewColumnDraft } from '../../lib/sqlite';
+import type { NewColumnDraft } from 'sqlite-ts-engine';
 import { SQLITE_TYPES } from '../../services/sqlBuilder';
 import { createTableInDb } from '../../stores/dbStore';
 import { reconcileSelectedObject } from '../../stores/workspaceStore';

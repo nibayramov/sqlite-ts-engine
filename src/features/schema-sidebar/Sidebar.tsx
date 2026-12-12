@@ -21,7 +21,7 @@ import {
   useMemo,
   useState,
 } from 'react';
-import type { SchemaItem } from '../../lib/sqlite';
+import type { SchemaItem } from 'sqlite-ts-engine';
 import { useStore } from '../../stores/createStore';
 import { dbStore, dropSchemaObject } from '../../stores/dbStore';
 import {

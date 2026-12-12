@@ -1,6 +1,6 @@
 import { Plus } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
-import type { ColumnInfo } from '../../lib/sqlite';
+import type { ColumnInfo } from 'sqlite-ts-engine';
 import { coerceInsertFieldValue } from '../../services/cellCodec';
 import { insertRowInDb } from '../../stores/dbStore';
 import { Modal } from '../../ui/Modal';
