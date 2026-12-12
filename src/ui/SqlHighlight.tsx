@@ -270,9 +270,7 @@ export const SqlHighlight = memo(function SqlHighlight({
   const tokens = useMemo(() => tokenizeSql(sql), [sql]);
 
   return (
-    <code
-      className={`border-0 bg-transparent p-0 font-mono ${className ?? ''}`}
-    >
+    <code className={`sql-code font-mono ${className ?? ''}`}>
       {tokens.map((token, idx) => {
         const cls = TOKEN_CLASSES[token.kind];
         if (!cls) return token.text;

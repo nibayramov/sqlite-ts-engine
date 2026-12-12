@@ -139,7 +139,7 @@ export const SchemaSqlModal = memo(function SchemaSqlModal({
               </div>
             )}
           </div>
-          <pre className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words bg-bg-inset px-3.5 py-3 font-mono text-xs leading-relaxed text-text">
+          <pre className="m-0 max-h-72 overflow-auto whitespace-pre-wrap break-words bg-bg-inset px-4 py-3 font-mono text-xs leading-relaxed text-text">
             {ddl ? (
               <SqlHighlight sql={ddl} />
             ) : (

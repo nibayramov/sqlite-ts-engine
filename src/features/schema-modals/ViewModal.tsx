@@ -1,11 +1,15 @@
-import { memo, useState } from 'react';
+import { Check, Code2, Copy, Eye } from 'lucide-react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { extractSelectFromViewSql } from '../../services/sqlBuilder';
-import { saveViewInDb } from '../../stores/dbStore';
+import { useStore } from '../../stores/createStore';
+import { dbStore, saveViewInDb } from '../../stores/dbStore';
+import { pushToast } from '../../stores/toastStore';
 import {
   openQuickQuery,
   reconcileSelectedObject,
 } from '../../stores/workspaceStore';
 import { Modal } from '../../ui/Modal';
+import { SqlCodeEditor } from '../sql-workbench/SqlCodeEditor';
 
 interface ViewModalProps {
   mode: 'create' | 'edit';
@@ -22,6 +26,7 @@ export const ViewModal = memo(function ViewModal({
   defaultTable,
   onClose,
 }: ViewModalProps) {
+  const schema = useStore(dbStore, (s) => s.schema);
   const [viewName, setViewName] = useState(initialName);
   const [selectSql, setSelectSql] = useState(() => {
     if (mode === 'edit') return extractSelectFromViewSql(initialFullSql);
@@ -29,11 +34,16 @@ export const ViewModal = memo(function ViewModal({
       ? `SELECT *\nFROM "${defaultTable}"\nLIMIT 100`
       : 'SELECT 1 AS example';
   });
+  const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    void initialName;
+    setCopied(false);
+  }, [initialName]);
+
+  const submitView = useCallback(async () => {
     const trimmedName = viewName.trim();
     const trimmedSql = selectSql.trim();
     if (!trimmedName) {
@@ -47,29 +57,65 @@ export const ViewModal = memo(function ViewModal({
     setSubmitting(true);
     setError(null);
     try {
-      const schema = await saveViewInDb({
+      const nextSchema = await saveViewInDb({
         mode,
         previousName: mode === 'edit' ? initialName : undefined,
         name: trimmedName,
         selectSql: trimmedSql,
       });
-      reconcileSelectedObject(schema, trimmedName);
+      reconcileSelectedObject(nextSchema, trimmedName);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save view.');
       setSubmitting(false);
     }
+  }, [viewName, selectSql, mode, initialName, onClose]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitView();
   };
+
+  const handleCopySql = useCallback(async () => {
+    const trimmedName = viewName.trim() || initialName || 'view_name';
+    const trimmedSql = selectSql.trim().replace(/;+\s*$/, '');
+    const fullSql = `CREATE VIEW "${trimmedName.replace(/"/g, '""')}" AS\n${trimmedSql};`;
+    try {
+      await navigator.clipboard.writeText(fullSql);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      pushToast('error', 'Could not copy SQL to clipboard.');
+    }
+  }, [viewName, initialName, selectSql]);
+
+  const handleOpenInSqlTab = useCallback(() => {
+    openQuickQuery(`${selectSql.trim().replace(/;+\s*$/, '')};`);
+    onClose();
+  }, [selectSql, onClose]);
+
+  const handleEditorRun = useCallback(() => {
+    void submitView();
+  }, [submitView]);
 
   return (
     <Modal
       title={
         mode === 'edit' ? (
-          <>
-            View SQL: <code>{initialName}</code>
-          </>
+          <div className="flex min-w-0 items-center gap-2">
+            <Eye size={15} className="shrink-0 text-accent" />
+            <span className="truncate font-mono text-[13px]">
+              {initialName}
+            </span>
+            <span className="shrink-0 rounded border border-border bg-bg px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-text-muted">
+              VIEW
+            </span>
+          </div>
         ) : (
-          'Create New View'
+          <div className="flex items-center gap-2">
+            <Eye size={15} className="shrink-0 text-accent" />
+            <span>Create New View</span>
+          </div>
         )
       }
       size="lg"
@@ -77,7 +123,7 @@ export const ViewModal = memo(function ViewModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col gap-3 overflow-y-auto p-3.5"
+        className="flex flex-col gap-3.5 overflow-y-auto p-3.5"
       >
         <div className="flex flex-col gap-1.5">
           <label
@@ -96,29 +142,50 @@ export const ViewModal = memo(function ViewModal({
           />
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between">
-            <label
-              htmlFor="view-sql-textarea"
-              className="text-xs font-medium text-text"
-            >
-              SELECT Query Definition
-            </label>
-            <span className="font-mono text-[11px] text-text-muted">
-              Saved as CREATE VIEW &quot;{viewName.trim() || 'name'}&quot; AS
-              ...
-            </span>
+        <section className="overflow-hidden rounded-lg border border-border bg-bg">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-bg-elevated px-3 py-1.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                SELECT Query Definition
+              </span>
+              <span className="truncate font-mono text-[11px] text-text-subtle">
+                CREATE VIEW &quot;{viewName.trim() || 'name'}&quot; AS ...
+              </span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                className="btn-secondary btn-xs"
+                onClick={() => void handleCopySql()}
+              >
+                {copied ? (
+                  <Check size={12} className="text-success" />
+                ) : (
+                  <Copy size={12} />
+                )}
+                <span>{copied ? 'Copied' : 'Copy SQL'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-xs"
+                onClick={handleOpenInSqlTab}
+              >
+                <Code2 size={12} />
+                <span>Open in SQL Tab</span>
+              </button>
+            </div>
           </div>
-          <textarea
-            id="view-sql-textarea"
-            className="w-full resize-y rounded-md border border-border bg-bg p-2.5 font-mono text-xs leading-relaxed text-text outline-none focus:border-accent"
-            rows={10}
-            value={selectSql}
-            onChange={(e) => setSelectSql(e.target.value)}
-            placeholder="SELECT ..."
-            spellCheck={false}
-          />
-        </div>
+
+          <div className="bg-bg-inset px-1">
+            <SqlCodeEditor
+              value={selectSql}
+              schema={schema}
+              onChange={setSelectSql}
+              onRun={handleEditorRun}
+              placeholder="SELECT ..."
+            />
+          </div>
+        </section>
 
         {error && (
           <div className="rounded-md bg-danger-bg px-2.5 py-2 text-xs text-danger">
@@ -126,17 +193,7 @@ export const ViewModal = memo(function ViewModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            className="btn-secondary btn-sm mr-auto"
-            onClick={() => {
-              openQuickQuery(`${selectSql.trim().replace(/;+\s*$/, '')};`);
-              onClose();
-            }}
-          >
-            Open in SQL Editor
-          </button>
+        <div className="flex justify-end gap-2 pt-0.5">
           <button
             type="button"
             className="btn-secondary btn-sm"

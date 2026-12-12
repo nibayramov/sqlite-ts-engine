@@ -170,6 +170,15 @@ code {
   border-radius: var(--radius-sm);
 }
 
+pre code,
+code.sql-code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+}
+
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
