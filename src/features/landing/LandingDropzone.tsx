@@ -11,6 +11,7 @@ import { memo } from 'react';
 import { formatBytes } from '../../services/sqlBuilder';
 import { useStore } from '../../stores/createStore';
 import { dbStore } from '../../stores/dbStore';
+import { Tooltip } from '../../ui/Tooltip';
 
 interface LandingDropzoneProps {
   onChooseFile: () => void;
@@ -89,15 +90,16 @@ export const LandingDropzone = memo(function LandingDropzone({
                 <RotateCcw size={13} />
                 Resume
               </button>
-              <button
-                type="button"
-                className="icon-btn-tiny"
-                onClick={onDismissSession}
-                title="Discard saved OPFS session"
-                aria-label="Discard saved OPFS session"
-              >
-                <X size={14} />
-              </button>
+              <Tooltip content="Discard saved OPFS session" side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny"
+                  onClick={onDismissSession}
+                  aria-label="Discard saved OPFS session"
+                >
+                  <X size={14} />
+                </button>
+              </Tooltip>
             </div>
           </div>
         )}

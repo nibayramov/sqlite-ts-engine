@@ -2,6 +2,7 @@ import { AlertTriangle, Check, Copy, X } from 'lucide-react';
 import { memo, useState } from 'react';
 import { getFileSystemAccessStatus } from '../services/localFileSync';
 import { pushToast } from '../stores/toastStore';
+import { Tooltip } from './Tooltip';
 
 const DISMISS_STORAGE_KEY = 'sqlite-lens-fs-banner-dismissed';
 const FS_ACCESS_STATUS = getFileSystemAccessStatus();
@@ -91,15 +92,16 @@ export const FsAccessBanner = memo(function FsAccessBanner() {
             {copied ? 'Copied' : 'Copy flag URL'}
           </button>
         )}
-        <button
-          type="button"
-          className="icon-btn-tiny text-warning hover:text-warning"
-          onClick={handleDismiss}
-          title="Dismiss notice"
-          aria-label="Dismiss File System Access API notice"
-        >
-          <X size={14} />
-        </button>
+        <Tooltip content="Dismiss notice" side="bottom">
+          <button
+            type="button"
+            className="icon-btn-tiny text-warning hover:text-warning"
+            onClick={handleDismiss}
+            aria-label="Dismiss File System Access API notice"
+          >
+            <X size={14} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

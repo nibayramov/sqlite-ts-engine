@@ -28,6 +28,7 @@ import {
   formatCellPreview,
 } from '../../services/cellCodec';
 import { exportAsCsv, exportAsJson } from '../../services/exportService';
+import { Tooltip } from '../../ui/Tooltip';
 import type { InspectedCell } from './CellInspectorModal';
 import { useVirtualRows } from './useVirtualRows';
 
@@ -117,20 +118,21 @@ const InlineCellEditor = memo(function InlineCellEditor({
           }
         }}
       />
-      <button
-        type="button"
-        className="icon-btn-tiny absolute right-1 top-1/2 -translate-y-1/2 bg-bg/90"
-        title="Open full editor"
-        aria-label="Open full editor"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => {
-          e.stopPropagation();
-          committedRef.current = true;
-          onExpand();
-        }}
-      >
-        <Maximize2 size={11} />
-      </button>
+      <Tooltip content="Open full editor" side="top">
+        <button
+          type="button"
+          className="icon-btn-tiny absolute right-1 top-1/2 -translate-y-1/2 bg-bg/90"
+          aria-label="Open full editor"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            committedRef.current = true;
+            onExpand();
+          }}
+        >
+          <Maximize2 size={11} />
+        </button>
+      </Tooltip>
     </td>
   );
 });
@@ -394,15 +396,16 @@ const DataGridRow = memo(function DataGridRow({
       })}
       {showActionsCol && (
         <td className="actions-col">
-          <button
-            type="button"
-            data-action="delete-row"
-            className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-            title="Delete row"
-            aria-label="Delete row"
-          >
-            <Trash2 size={13} />
-          </button>
+          <Tooltip content="Delete row" side="left">
+            <button
+              type="button"
+              data-action="delete-row"
+              className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+              aria-label="Delete row"
+            >
+              <Trash2 size={13} />
+            </button>
+          </Tooltip>
         </td>
       )}
     </tr>

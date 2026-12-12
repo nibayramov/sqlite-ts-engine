@@ -5,6 +5,7 @@ import { SQLITE_TYPES } from '../../services/sqlBuilder';
 import { createTableInDb } from '../../stores/dbStore';
 import { reconcileSelectedObject } from '../../stores/workspaceStore';
 import { Modal } from '../../ui/Modal';
+import { Tooltip } from '../../ui/Tooltip';
 
 interface ColumnDraftWithId extends NewColumnDraft {
   id: number;
@@ -149,32 +150,30 @@ export const CreateTableModal = memo(function CreateTableModal({
                     </option>
                   ))}
                 </select>
-                <label
-                  className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px]"
-                  title="Primary Key"
-                >
-                  <input
-                    type="checkbox"
-                    checked={col.pk}
-                    onChange={(e) =>
-                      updateCol(col.id, { pk: e.target.checked })
-                    }
-                  />
-                  PK
-                </label>
-                <label
-                  className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px]"
-                  title="Not Null"
-                >
-                  <input
-                    type="checkbox"
-                    checked={col.notnull}
-                    onChange={(e) =>
-                      updateCol(col.id, { notnull: e.target.checked })
-                    }
-                  />
-                  NN
-                </label>
+                <Tooltip content="Primary Key" side="top">
+                  <label className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={col.pk}
+                      onChange={(e) =>
+                        updateCol(col.id, { pk: e.target.checked })
+                      }
+                    />
+                    PK
+                  </label>
+                </Tooltip>
+                <Tooltip content="Not Null" side="top">
+                  <label className="inline-flex cursor-pointer select-none items-center gap-1 rounded-md border border-border bg-bg px-2 py-1 text-[11px]">
+                    <input
+                      type="checkbox"
+                      checked={col.notnull}
+                      onChange={(e) =>
+                        updateCol(col.id, { notnull: e.target.checked })
+                      }
+                    />
+                    NN
+                  </label>
+                </Tooltip>
                 <input
                   type="text"
                   className="form-input min-w-0"
@@ -184,15 +183,17 @@ export const CreateTableModal = memo(function CreateTableModal({
                     updateCol(col.id, { dflt_value: e.target.value })
                   }
                 />
-                <button
-                  type="button"
-                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                  disabled={columns.length <= 1}
-                  onClick={() => removeColRow(col.id)}
-                  title="Remove column"
-                >
-                  <Trash2 size={14} />
-                </button>
+                <Tooltip content="Remove column" side="top">
+                  <button
+                    type="button"
+                    className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                    disabled={columns.length <= 1}
+                    onClick={() => removeColRow(col.id)}
+                    aria-label="Remove column"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </Tooltip>
               </div>
             ))}
           </div>

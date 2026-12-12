@@ -21,6 +21,8 @@ import {
   selectSchemaObject,
 } from '../../stores/workspaceStore';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { SqlHighlight } from '../../ui/SqlHighlight';
+import { Tooltip } from '../../ui/Tooltip';
 
 interface IndexViewProps {
   item: SchemaItem;
@@ -111,35 +113,41 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
 
         <div className="flex shrink-0 items-center gap-1.5">
           {targetTable && (
+            <Tooltip content={`Browse table ${targetTable.name}`} side="bottom">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => selectSchemaObject(targetTable.name)}
+              >
+                <Table2 size={13} />
+                <span>Browse {targetTable.name}</span>
+                <ArrowUpRight size={12} className="text-text-muted" />
+              </button>
+            </Tooltip>
+          )}
+          <Tooltip
+            content="Run PRAGMA index_info in a new SQL tab"
+            side="bottom"
+          >
             <button
               type="button"
               className="btn-secondary btn-sm"
-              onClick={() => selectSchemaObject(targetTable.name)}
-              title={`Browse table ${targetTable.name}`}
+              onClick={handleInspectPragma}
             >
-              <Table2 size={13} />
-              <span>Browse {targetTable.name}</span>
-              <ArrowUpRight size={12} className="text-text-muted" />
+              <Code2 size={13} />
+              <span>PRAGMA index_info</span>
             </button>
-          )}
-          <button
-            type="button"
-            className="btn-secondary btn-sm"
-            onClick={handleInspectPragma}
-            title="Run PRAGMA index_info in a new SQL tab"
-          >
-            <Code2 size={13} />
-            <span>PRAGMA index_info</span>
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-sm hover:border-danger-border hover:bg-danger-bg hover:text-danger"
-            onClick={() => setConfirmDrop(true)}
-            title={`Drop index ${item.name}`}
-          >
-            <Trash2 size={13} />
-            <span>Drop</span>
-          </button>
+          </Tooltip>
+          <Tooltip content={`Drop index ${item.name}`} side="bottom">
+            <button
+              type="button"
+              className="btn-secondary btn-sm hover:border-danger-border hover:bg-danger-bg hover:text-danger"
+              onClick={() => setConfirmDrop(true)}
+            >
+              <Trash2 size={13} />
+              <span>Drop</span>
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -322,7 +330,13 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
               )}
             </div>
             <pre className="m-0 overflow-x-auto whitespace-pre-wrap break-words bg-bg-inset px-4 py-3 font-mono text-xs leading-relaxed text-text">
-              {ddl ?? '-- System-generated index (no SQL definition)'}
+              {ddl ? (
+                <SqlHighlight sql={ddl} />
+              ) : (
+                <span className="italic text-text-muted">
+                  -- System-generated index (no SQL definition)
+                </span>
+              )}
             </pre>
           </section>
         </div>

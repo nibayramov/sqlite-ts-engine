@@ -21,6 +21,8 @@ import {
   updateActiveSqlText,
   workspaceStore,
 } from '../../stores/workspaceStore';
+import { SqlHighlight } from '../../ui/SqlHighlight';
+import { Tooltip } from '../../ui/Tooltip';
 import { DataGrid } from '../data-grid/DataGrid';
 import { SqlCodeEditor } from './SqlCodeEditor';
 
@@ -69,14 +71,16 @@ const SqlTabBar = memo(function SqlTabBar() {
             </div>
           );
         })}
-        <button
-          type="button"
-          className="icon-btn-tiny"
-          title="New query tab"
-          onClick={() => addSqlTab('')}
-        >
-          <Plus size={14} />
-        </button>
+        <Tooltip content="New query tab" side="bottom">
+          <button
+            type="button"
+            className="icon-btn-tiny"
+            aria-label="New query tab"
+            onClick={() => addSqlTab('')}
+          >
+            <Plus size={14} />
+          </button>
+        </Tooltip>
       </div>
     </div>
   );
@@ -184,36 +188,55 @@ const QueryHistorySidebar = memo(function QueryHistorySidebar() {
           <Clock size={13} />
           <span>History</span>
         </div>
-        <button
-          type="button"
-          className="icon-btn-tiny"
-          title="Clear history"
-          onClick={clearQueryHistory}
-        >
-          <Trash2 size={12} />
-        </button>
+        <Tooltip content="Clear history" side="left">
+          <button
+            type="button"
+            className="icon-btn-tiny"
+            aria-label="Clear history"
+            onClick={clearQueryHistory}
+          >
+            <Trash2 size={12} />
+          </button>
+        </Tooltip>
       </div>
       <ul className="m-0 list-none overflow-y-auto p-0">
         {history.map((entry) => (
           <li key={entry.id} className="border-b border-border">
-            <button
-              type="button"
-              className="w-full cursor-pointer border-0 bg-transparent px-2.5 py-2 text-left hover:bg-bg-hover"
-              onClick={() => updateActiveSqlText(entry.sql)}
-              title={entry.sql}
+            <Tooltip
+              side="left"
+              rich
+              maxWidth={380}
+              content={
+                <div className="flex flex-col gap-1">
+                  <pre className="m-0 max-h-44 overflow-hidden whitespace-pre-wrap break-words rounded border border-border bg-bg-inset px-2 py-1.5 font-mono text-[11px] leading-snug text-text">
+                    <SqlHighlight sql={entry.sql} />
+                  </pre>
+                  <span className="text-[10px] text-text-muted">
+                    Click to load into editor
+                  </span>
+                </div>
+              }
             >
-              <code className="mb-1 block truncate text-[11px]">
-                {entry.sql}
-              </code>
-              <div
-                className={`flex justify-between font-mono text-[11px] tabular-nums ${
-                  entry.error ? 'text-danger' : 'text-text-muted'
-                }`}
+              <button
+                type="button"
+                className="w-full cursor-pointer border-0 bg-transparent px-2.5 py-2 text-left hover:bg-bg-hover"
+                onClick={() => updateActiveSqlText(entry.sql)}
               >
-                <span>{entry.durationMs.toFixed(1)} ms</span>
-                <span>{entry.error ? 'Error' : `${entry.rowCount} rows`}</span>
-              </div>
-            </button>
+                <code className="mb-1 block truncate text-[11px]">
+                  {entry.sql}
+                </code>
+                <div
+                  className={`flex justify-between font-mono text-[11px] tabular-nums ${
+                    entry.error ? 'text-danger' : 'text-text-muted'
+                  }`}
+                >
+                  <span>{entry.durationMs.toFixed(1)} ms</span>
+                  <span>
+                    {entry.error ? 'Error' : `${entry.rowCount} rows`}
+                  </span>
+                </div>
+              </button>
+            </Tooltip>
           </li>
         ))}
       </ul>

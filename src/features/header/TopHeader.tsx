@@ -26,6 +26,7 @@ import {
   toggleAutoSync,
 } from '../../stores/dbStore';
 import { setActiveMode, workspaceStore } from '../../stores/workspaceStore';
+import { Tooltip } from '../../ui/Tooltip';
 
 const THEME_STORAGE_KEY = 'sqlite-lens-theme';
 const FS_ACCESS_SUPPORTED = supportsFileSystemAccess();
@@ -61,49 +62,60 @@ const SyncStatusPill = memo(function SyncStatusPill() {
     }
     if (syncStatus === 'error') {
       return (
-        <button
-          type="button"
-          onClick={() => void syncToLocalFileNow({ requestPermission: true })}
-          title={syncError ?? 'Click to retry syncing to local file'}
-          className="status-pill cursor-pointer border-danger-border bg-danger-bg text-danger transition-opacity hover:opacity-85"
+        <Tooltip
+          content={syncError ?? 'Click to retry syncing to local file'}
+          side="bottom"
         >
-          Sync error · Retry
-        </button>
+          <button
+            type="button"
+            onClick={() => void syncToLocalFileNow({ requestPermission: true })}
+            className="status-pill cursor-pointer border-danger-border bg-danger-bg text-danger transition-opacity hover:opacity-85"
+          >
+            Sync error · Retry
+          </button>
+        </Tooltip>
       );
     }
     if (syncStatus === 'unsynced' || isDirty) {
       return (
-        <span
-          className="status-pill border-warning-border bg-warning-bg text-warning"
-          title="Edits are saved instantly in OPFS. Press Cmd/Ctrl+S or click Sync Now to flush to disk."
+        <Tooltip
+          content="Edits are saved instantly in OPFS. Press ⌘/Ctrl+S or click Sync Now to flush to disk."
+          side="bottom"
+          maxWidth={300}
         >
-          {pendingEditCount > 0
-            ? `OPFS saved · ${pendingEditCount} unsynced`
-            : 'OPFS · Unsynced'}
-        </span>
+          <span className="status-pill border-warning-border bg-warning-bg text-warning">
+            {pendingEditCount > 0
+              ? `OPFS saved · ${pendingEditCount} unsynced`
+              : 'OPFS · Unsynced'}
+          </span>
+        </Tooltip>
       );
     }
     return (
-      <span
-        className="status-pill border-success-border bg-success-bg text-success"
-        title="Live edits persist in OPFS and auto-sync to your local file"
+      <Tooltip
+        content="Live edits persist in OPFS and auto-sync to your local file"
+        side="bottom"
       >
-        <CheckCircle2 size={11} />
-        Synced to disk
-      </span>
+        <span className="status-pill border-success-border bg-success-bg text-success">
+          <CheckCircle2 size={11} />
+          Synced to disk
+        </span>
+      </Tooltip>
     );
   }
 
   return (
     <>
       {storageMode === 'opfs' && (
-        <span
-          className="status-pill border-accent-border bg-accent-soft text-accent"
-          title="Saved live in browser OPFS (sandboxed storage)"
+        <Tooltip
+          content="Saved live in browser OPFS (sandboxed storage)"
+          side="bottom"
         >
-          <HardDrive size={11} />
-          OPFS
-        </span>
+          <span className="status-pill border-accent-border bg-accent-soft text-accent">
+            <HardDrive size={11} />
+            OPFS
+          </span>
+        </Tooltip>
       )}
       {isDirty && (
         <span className="status-pill border-warning-border bg-warning-bg text-warning">
@@ -169,63 +181,74 @@ const SaveControls = memo(function SaveControls() {
   return (
     <>
       {hasLocalFileHandle && (
-        <button
-          type="button"
-          className="btn-secondary btn-sm"
-          onClick={toggleAutoSync}
-          title={
+        <Tooltip
+          content={
             autoSync
               ? 'Auto-sync to local file is ON (click to pause)'
               : 'Auto-sync to local file is OFF (click to enable)'
           }
+          side="bottom"
         >
-          <RefreshCw
-            size={13}
-            className={autoSync ? 'text-success' : 'text-text-muted'}
-          />
-          {autoSync ? 'Auto-sync: On' : 'Auto-sync: Off'}
-        </button>
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={toggleAutoSync}
+          >
+            <RefreshCw
+              size={13}
+              className={autoSync ? 'text-success' : 'text-text-muted'}
+            />
+            {autoSync ? 'Auto-sync: On' : 'Auto-sync: Off'}
+          </button>
+        </Tooltip>
       )}
 
-      <button
-        type="button"
-        className={isDirty ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
-        onClick={() => void saveOrExportDatabase()}
-        title={
+      <Tooltip
+        content={
           hasLocalFileHandle
-            ? 'Flush changes to linked local file (Ctrl/Cmd+S)'
+            ? 'Flush changes to linked local file'
             : FS_ACCESS_SUPPORTED
-              ? 'Link a local .sqlite file on disk for live sync (Ctrl/Cmd+S)'
-              : 'Download .sqlite copy (Ctrl/Cmd+S)'
+              ? 'Link a local .sqlite file on disk for live sync'
+              : 'Download .sqlite copy'
         }
+        shortcut="⌘S"
+        side="bottom"
       >
-        {hasLocalFileHandle ? (
-          <>
-            <Save size={14} />
-            Sync Now
-          </>
-        ) : FS_ACCESS_SUPPORTED ? (
-          <>
-            <Link2 size={14} />
-            Link Local File
-          </>
-        ) : (
-          <>
-            <Download size={14} />
-            {isDirty ? 'Save .sqlite' : 'Export .sqlite'}
-          </>
-        )}
-      </button>
-
-      {(hasLocalFileHandle || FS_ACCESS_SUPPORTED) && (
         <button
           type="button"
-          className="btn-secondary btn-sm"
-          onClick={() => void exportCurrentDatabase()}
-          title="Download a standalone copy"
+          className={isDirty ? 'btn-primary btn-sm' : 'btn-secondary btn-sm'}
+          onClick={() => void saveOrExportDatabase()}
         >
-          <Download size={14} />
+          {hasLocalFileHandle ? (
+            <>
+              <Save size={14} />
+              Sync Now
+            </>
+          ) : FS_ACCESS_SUPPORTED ? (
+            <>
+              <Link2 size={14} />
+              Link Local File
+            </>
+          ) : (
+            <>
+              <Download size={14} />
+              {isDirty ? 'Save .sqlite' : 'Export .sqlite'}
+            </>
+          )}
         </button>
+      </Tooltip>
+
+      {(hasLocalFileHandle || FS_ACCESS_SUPPORTED) && (
+        <Tooltip content="Download a standalone copy" side="bottom">
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            aria-label="Download a standalone copy"
+            onClick={() => void exportCurrentDatabase()}
+          >
+            <Download size={14} />
+          </button>
+        </Tooltip>
       )}
     </>
   );
@@ -247,20 +270,20 @@ const ThemeToggle = memo(function ThemeToggle() {
     });
   }, []);
 
+  const label =
+    theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+
   return (
-    <button
-      type="button"
-      className="btn-secondary btn-sm px-2"
-      onClick={toggleTheme}
-      title={
-        theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
-      }
-      aria-label={
-        theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
-      }
-    >
-      {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-    </button>
+    <Tooltip content={label} side="bottom">
+      <button
+        type="button"
+        className="btn-secondary btn-sm px-2"
+        onClick={toggleTheme}
+        aria-label={label}
+      >
+        {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+      </button>
+    </Tooltip>
   );
 });
 
@@ -283,20 +306,19 @@ export const TopHeader = memo(function TopHeader({
   return (
     <header className="flex h-12 shrink-0 items-center justify-between border-b border-border bg-bg-elevated px-3.5">
       <div className="flex items-center gap-2.5">
-        <div
-          className="flex select-none items-center gap-2 text-sm font-semibold tracking-tight"
-          title="Powered by sqlite-ts-engine"
-        >
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-accent-border bg-accent-soft text-accent">
-            <DatabaseIcon size={14} />
-          </span>
-          <span className="flex items-baseline gap-1">
-            <span className="text-text">SQLite</span>
-            <span className="rounded bg-bg-subtle px-1 py-0.5 font-mono text-[10px] font-semibold leading-none tracking-normal text-accent">
-              TS
+        <Tooltip content="Powered by sqlite-ts-engine" side="bottom">
+          <div className="flex select-none items-center gap-2 text-sm font-semibold tracking-tight">
+            <span className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-accent-border bg-accent-soft text-accent">
+              <DatabaseIcon size={14} />
             </span>
-          </span>
-        </div>
+            <span className="flex items-baseline gap-1">
+              <span className="text-text">SQLite</span>
+              <span className="rounded bg-bg-subtle px-1 py-0.5 font-mono text-[10px] font-semibold leading-none tracking-normal text-accent">
+                TS
+              </span>
+            </span>
+          </div>
+        </Tooltip>
 
         {fileName && (
           <div className="flex items-center gap-2 rounded-md border border-border bg-bg px-2.5 py-1 text-xs">
@@ -307,15 +329,16 @@ export const TopHeader = memo(function TopHeader({
 
             <SyncStatusPill />
 
-            <button
-              type="button"
-              className="icon-btn-tiny"
-              onClick={onCloseDb}
-              title="Close database"
-              aria-label="Close database"
-            >
-              <X size={13} />
-            </button>
+            <Tooltip content="Close database" side="bottom">
+              <button
+                type="button"
+                className="icon-btn-tiny"
+                onClick={onCloseDb}
+                aria-label="Close database"
+              >
+                <X size={13} />
+              </button>
+            </Tooltip>
           </div>
         )}
       </div>

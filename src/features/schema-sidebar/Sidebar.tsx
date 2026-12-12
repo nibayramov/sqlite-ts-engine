@@ -22,14 +22,16 @@ import {
   openCreateTableModal,
   openCreateViewModal,
   openEditViewModal,
+  openSchemaSqlModal,
 } from '../../stores/uiStore';
 import {
-  addSqlTab,
   reconcileSelectedObject,
   selectSchemaObject,
   workspaceStore,
 } from '../../stores/workspaceStore';
 import { ConfirmDialog } from '../../ui/ConfirmDialog';
+import { SqlHighlight } from '../../ui/SqlHighlight';
+import { Tooltip } from '../../ui/Tooltip';
 
 const TABLE_ICON = <Table2 size={14} />;
 const VIEW_ICON = <Eye size={14} />;
@@ -49,6 +51,36 @@ const DROP_LABELS: Record<DroppableKind, string> = {
   view: 'Drop View',
   index: 'Drop Index',
 };
+
+function buildItemSubtitle(item: SchemaItem): string {
+  const parts: string[] = [];
+  if (item.type === 'table') {
+    if (item.columns) {
+      parts.push(
+        `${item.columns.length} column${item.columns.length === 1 ? '' : 's'}`,
+      );
+    }
+    if (item.rowCount !== undefined) {
+      parts.push(
+        `${item.rowCount.toLocaleString()} row${item.rowCount === 1 ? '' : 's'}`,
+      );
+    }
+  } else if (item.type === 'view') {
+    parts.push('View');
+    if (item.columns) {
+      parts.push(
+        `${item.columns.length} column${item.columns.length === 1 ? '' : 's'}`,
+      );
+    }
+  } else if (item.type === 'index') {
+    parts.push(item.unique ? 'Unique index' : 'Index');
+    if (item.tableName) parts.push(`on ${item.tableName}`);
+  } else if (item.type === 'trigger') {
+    parts.push('Trigger');
+    if (item.tableName) parts.push(`on ${item.tableName}`);
+  }
+  return parts.join(' · ');
+}
 
 interface SchemaItemRowProps {
   item: SchemaItem;
@@ -78,6 +110,7 @@ const SchemaItemRow = memo(function SchemaItemRow({
       item.tableName || (item.indexColumns && item.indexColumns.length > 0),
     );
   const isExpandable = hasColumns || hasIndexDetails;
+  const subtitle = buildItemSubtitle(item);
 
   return (
     <li>
@@ -87,7 +120,6 @@ const SchemaItemRow = memo(function SchemaItemRow({
             ? 'border-l-accent bg-accent-soft font-medium text-text'
             : 'border-l-transparent text-text hover:bg-bg-hover'
         }`}
-        title={item.sql ?? item.name}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           {isExpandable ? (
@@ -106,98 +138,160 @@ const SchemaItemRow = memo(function SchemaItemRow({
           ) : (
             <span className="w-4.25 shrink-0" />
           )}
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit"
-            onClick={() => {
-              if (browsable) {
-                selectSchemaObject(item.name);
-              } else if (item.sql) {
-                addSqlTab(
-                  `-- ${item.type.toUpperCase()}: ${item.name}\n${item.sql};`,
-                );
-              }
-            }}
+          <Tooltip
+            side="right"
+            rich
+            delayMs={450}
+            maxWidth={280}
+            content={
+              <div className="flex flex-col gap-0.5">
+                <span className="break-all font-mono text-[11px] font-semibold text-text">
+                  {item.name}
+                </span>
+                {subtitle && (
+                  <span className="text-[11px] text-text-muted">
+                    {subtitle}
+                  </span>
+                )}
+              </div>
+            }
           >
-            <span
-              className={`inline-flex shrink-0 ${isSelected ? 'text-accent' : 'text-text-muted'}`}
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit"
+              onClick={() => {
+                if (browsable) {
+                  selectSchemaObject(item.name);
+                } else {
+                  openSchemaSqlModal(item.type, item.name);
+                }
+              }}
             >
-              {icon}
-            </span>
-            <span className="truncate font-mono text-xs">{item.name}</span>
-          </button>
+              <span
+                className={`inline-flex shrink-0 ${isSelected ? 'text-accent' : 'text-text-muted'}`}
+              >
+                {icon}
+              </span>
+              <span className="truncate font-mono text-xs">{item.name}</span>
+            </button>
+          </Tooltip>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           {sectionKind === 'table' && (
             <div className="hidden items-center gap-0.5 group-hover:inline-flex">
-              <button
-                type="button"
-                className="icon-btn-tiny"
-                title={`Add column to ${item.name}`}
-                onClick={() => openAddColumnModal(item.name)}
-              >
-                <Columns3 size={12} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                title={`Drop table ${item.name}`}
-                onClick={() =>
-                  onRequestDrop({
-                    kind: 'table',
-                    name: item.name,
-                    rowCount: item.rowCount,
-                  })
-                }
-              >
-                <Trash2 size={12} />
-              </button>
+              <Tooltip content="View SQL definition" side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny"
+                  aria-label={`View SQL definition for ${item.name}`}
+                  onClick={() => openSchemaSqlModal(item.type, item.name)}
+                >
+                  <Code2 size={12} />
+                </button>
+              </Tooltip>
+              <Tooltip content={`Add column to ${item.name}`} side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny"
+                  aria-label={`Add column to ${item.name}`}
+                  onClick={() => openAddColumnModal(item.name)}
+                >
+                  <Columns3 size={12} />
+                </button>
+              </Tooltip>
+              <Tooltip content={`Drop table ${item.name}`} side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                  aria-label={`Drop table ${item.name}`}
+                  onClick={() =>
+                    onRequestDrop({
+                      kind: 'table',
+                      name: item.name,
+                      rowCount: item.rowCount,
+                    })
+                  }
+                >
+                  <Trash2 size={12} />
+                </button>
+              </Tooltip>
             </div>
           )}
           {sectionKind === 'view' && (
             <div className="hidden items-center gap-0.5 group-hover:inline-flex">
-              <button
-                type="button"
-                className="icon-btn-tiny"
-                title={`View / edit SQL for ${item.name}`}
-                onClick={() => openEditViewModal(item.name, item.sql)}
-              >
-                <Code2 size={12} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                title={`Drop view ${item.name}`}
-                onClick={() => onRequestDrop({ kind: 'view', name: item.name })}
-              >
-                <Trash2 size={12} />
-              </button>
+              <Tooltip content="View / edit SQL" side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny"
+                  aria-label={`View / edit SQL for ${item.name}`}
+                  onClick={() => openEditViewModal(item.name, item.sql)}
+                >
+                  <Code2 size={12} />
+                </button>
+              </Tooltip>
+              <Tooltip content={`Drop view ${item.name}`} side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                  aria-label={`Drop view ${item.name}`}
+                  onClick={() =>
+                    onRequestDrop({ kind: 'view', name: item.name })
+                  }
+                >
+                  <Trash2 size={12} />
+                </button>
+              </Tooltip>
             </div>
           )}
           {sectionKind === 'index' && (
             <>
               <div className="hidden items-center gap-0.5 group-hover:inline-flex">
-                <button
-                  type="button"
-                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                  title={`Drop index ${item.name}`}
-                  onClick={() =>
-                    onRequestDrop({ kind: 'index', name: item.name })
-                  }
-                >
-                  <Trash2 size={12} />
-                </button>
+                <Tooltip content="View SQL definition" side="top">
+                  <button
+                    type="button"
+                    className="icon-btn-tiny"
+                    aria-label={`View SQL definition for ${item.name}`}
+                    onClick={() => openSchemaSqlModal(item.type, item.name)}
+                  >
+                    <Code2 size={12} />
+                  </button>
+                </Tooltip>
+                <Tooltip content={`Drop index ${item.name}`} side="top">
+                  <button
+                    type="button"
+                    className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                    aria-label={`Drop index ${item.name}`}
+                    onClick={() =>
+                      onRequestDrop({ kind: 'index', name: item.name })
+                    }
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </Tooltip>
               </div>
               {item.unique && (
-                <span
-                  className="rounded-sm border border-accent-border bg-accent-soft px-1 font-mono text-[10px] leading-tight text-accent group-hover:hidden"
-                  title="Unique index"
-                >
-                  UQ
-                </span>
+                <Tooltip content="Unique index" side="top">
+                  <span className="rounded-sm border border-accent-border bg-accent-soft px-1 font-mono text-[10px] leading-tight text-accent group-hover:hidden">
+                    UQ
+                  </span>
+                </Tooltip>
               )}
             </>
+          )}
+          {sectionKind === 'other' && (
+            <div className="hidden items-center gap-0.5 group-hover:inline-flex">
+              <Tooltip content="View SQL definition" side="top">
+                <button
+                  type="button"
+                  className="icon-btn-tiny"
+                  aria-label={`View SQL definition for ${item.name}`}
+                  onClick={() => openSchemaSqlModal(item.type, item.name)}
+                >
+                  <Code2 size={12} />
+                </button>
+              </Tooltip>
+            </div>
           )}
           {item.rowCount !== undefined && (
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-text-muted">
@@ -239,25 +333,27 @@ const SchemaItemRow = memo(function SchemaItemRow({
         <ul className="m-0 ml-3.5 list-none border-l border-border pl-5">
           {item.tableName && (
             <li className="flex items-center justify-between gap-1.5 px-2 py-0.5 text-[11px]">
-              <button
-                type="button"
-                className="flex min-w-0 cursor-pointer items-center gap-1 truncate border-0 bg-transparent p-0 font-mono text-[11px] text-accent hover:underline"
-                onClick={() => {
-                  const tableName = item.tableName;
-                  if (!tableName) return;
-                  const key = tableName.toLowerCase();
-                  const canonical = dbStore
-                    .getState()
-                    .schema.find(
-                      (s) => s.type === 'table' && s.name.toLowerCase() === key,
-                    )?.name;
-                  selectSchemaObject(canonical ?? tableName);
-                }}
-                title={`Jump to table ${item.tableName}`}
-              >
-                <Table2 size={11} className="shrink-0" />
-                <span className="truncate">{item.tableName}</span>
-              </button>
+              <Tooltip content={`Jump to table ${item.tableName}`} side="right">
+                <button
+                  type="button"
+                  className="flex min-w-0 cursor-pointer items-center gap-1 truncate border-0 bg-transparent p-0 font-mono text-[11px] text-accent hover:underline"
+                  onClick={() => {
+                    const tableName = item.tableName;
+                    if (!tableName) return;
+                    const key = tableName.toLowerCase();
+                    const canonical = dbStore
+                      .getState()
+                      .schema.find(
+                        (s) =>
+                          s.type === 'table' && s.name.toLowerCase() === key,
+                      )?.name;
+                    selectSchemaObject(canonical ?? tableName);
+                  }}
+                >
+                  <Table2 size={11} className="shrink-0" />
+                  <span className="truncate">{item.tableName}</span>
+                </button>
+              </Tooltip>
               <span className="shrink-0 font-sans text-[10px] uppercase tracking-wide text-text-muted">
                 table
               </span>
@@ -284,12 +380,25 @@ const SchemaItemRow = memo(function SchemaItemRow({
             </li>
           ))}
           {item.partialWhere && (
-            <li
-              className="truncate px-2 py-0.5 font-mono text-[10px] text-warning"
-              title={`WHERE ${item.partialWhere}`}
+            <Tooltip
+              side="right"
+              rich
+              maxWidth={340}
+              content={
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-text-muted">
+                    Partial Index Filter
+                  </span>
+                  <div className="rounded border border-border bg-bg-inset px-2 py-1 text-[11px] leading-snug">
+                    <SqlHighlight sql={`WHERE ${item.partialWhere}`} />
+                  </div>
+                </div>
+              }
             >
-              WHERE {item.partialWhere}
-            </li>
+              <li className="truncate px-2 py-0.5 font-mono text-[10px] text-warning">
+                WHERE {item.partialWhere}
+              </li>
+            </Tooltip>
           )}
         </ul>
       )}
@@ -402,24 +511,26 @@ export const Sidebar = memo(function Sidebar() {
           Schema
         </span>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            className="btn-secondary btn-xs"
-            onClick={openCreateTableModal}
-            title="Create a new table"
-          >
-            <Plus size={12} />
-            Table
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-xs"
-            onClick={openCreateViewModal}
-            title="Create a new view"
-          >
-            <Plus size={12} />
-            View
-          </button>
+          <Tooltip content="Create a new table" side="bottom">
+            <button
+              type="button"
+              className="btn-secondary btn-xs"
+              onClick={openCreateTableModal}
+            >
+              <Plus size={12} />
+              Table
+            </button>
+          </Tooltip>
+          <Tooltip content="Create a new view" side="bottom">
+            <button
+              type="button"
+              className="btn-secondary btn-xs"
+              onClick={openCreateViewModal}
+            >
+              <Plus size={12} />
+              View
+            </button>
+          </Tooltip>
         </div>
       </div>
 

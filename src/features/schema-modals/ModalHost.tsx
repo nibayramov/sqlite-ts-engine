@@ -5,6 +5,7 @@ import {
   closeAddColumnModal,
   closeAddRowModal,
   closeCreateTableModal,
+  closeSchemaSqlModal,
   closeViewModal,
   uiStore,
 } from '../../stores/uiStore';
@@ -22,12 +23,16 @@ const AddRowModal = lazy(() =>
 const ViewModal = lazy(() =>
   import('./ViewModal').then((m) => ({ default: m.ViewModal })),
 );
+const SchemaSqlModal = lazy(() =>
+  import('./SchemaSqlModal').then((m) => ({ default: m.SchemaSqlModal })),
+);
 
 export const ModalHost = memo(function ModalHost() {
   const showCreateTable = useStore(uiStore, (s) => s.showCreateTable);
   const addColumnTarget = useStore(uiStore, (s) => s.addColumnTarget);
   const showAddRow = useStore(uiStore, (s) => s.showAddRow);
   const viewModalState = useStore(uiStore, (s) => s.viewModalState);
+  const schemaSqlTarget = useStore(uiStore, (s) => s.schemaSqlTarget);
 
   const schema = useStore(dbStore, (s) => s.schema);
   const selectedObject = useStore(workspaceStore, (s) => s.selectedObject);
@@ -44,7 +49,25 @@ export const ModalHost = memo(function ModalHost() {
     [viewModalState, schema],
   );
 
-  if (!showCreateTable && !addColumnTarget && !showAddRow && !viewModalState) {
+  const inspectedSchemaItem = useMemo(
+    () =>
+      schemaSqlTarget
+        ? schema.find(
+            (s) =>
+              s.type === schemaSqlTarget.type &&
+              s.name === schemaSqlTarget.name,
+          )
+        : undefined,
+    [schemaSqlTarget, schema],
+  );
+
+  if (
+    !showCreateTable &&
+    !addColumnTarget &&
+    !showAddRow &&
+    !viewModalState &&
+    !inspectedSchemaItem
+  ) {
     return null;
   }
 
@@ -78,6 +101,13 @@ export const ModalHost = memo(function ModalHost() {
           }
           defaultTable={defaultTable}
           onClose={closeViewModal}
+        />
+      )}
+
+      {inspectedSchemaItem && (
+        <SchemaSqlModal
+          item={inspectedSchemaItem}
+          onClose={closeSchemaSqlModal}
         />
       )}
     </Suspense>

@@ -10,6 +10,7 @@ interface UiState {
   addColumnTarget: string | null;
   showAddRow: boolean;
   viewModalState: ViewModalState;
+  schemaSqlTarget: { type: string; name: string } | null;
 }
 
 export const uiStore = createStore<UiState>({
@@ -17,6 +18,7 @@ export const uiStore = createStore<UiState>({
   addColumnTarget: null,
   showAddRow: false,
   viewModalState: null,
+  schemaSqlTarget: null,
 });
 
 export function openCreateTableModal(): void {
@@ -55,11 +57,20 @@ export function closeViewModal(): void {
   uiStore.setState({ viewModalState: null });
 }
 
+export function openSchemaSqlModal(type: string, name: string): void {
+  uiStore.setState({ schemaSqlTarget: { type, name } });
+}
+
+export function closeSchemaSqlModal(): void {
+  uiStore.setState({ schemaSqlTarget: null });
+}
+
 export function closeAllModals(): void {
   uiStore.setState({
     showCreateTable: false,
     addColumnTarget: null,
     showAddRow: false,
     viewModalState: null,
+    schemaSqlTarget: null,
   });
 }
