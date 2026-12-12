@@ -22,7 +22,7 @@ bun run bench:serialize
 
 ## Summary
 
-![Query Benchmark Chart](./images/benchmark-queries.svg)
+![Benchmarks vs native bun:sqlite](./images/benchmarks.png)
 
 | Metric                                                 | Result                                      |
 | ------------------------------------------------------ | ------------------------------------------- |
@@ -91,8 +91,6 @@ bun run bench:serialize
 | 200 prepared narrow range scans (width = 5)         |      4.53 ms |            0.74 ms |     6.1x faster | 50,099 |  OK   |
 
 ## 6. Peak Heap Memory & Serialization Trade-Offs
-
-![Memory and Serialization Benchmark Chart](./images/benchmark-memory-serialize.svg)
 
 ### Peak JS Heap & RSS Footprint
 
