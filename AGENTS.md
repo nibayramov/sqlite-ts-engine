@@ -32,9 +32,9 @@ All commits must follow the [Conventional Commits](https://www.conventionalcommi
 Scopes are optional and should be lowercase:
 
 - `sqlite` — files in `src/lib/sqlite/` (parser, writer, query engine, pagination engine)
-- `ui` — React components in `src/components/` or `src/App.tsx`
-- `export` — CSV/JSON/binary export utilities in `src/lib/exportUtils.ts`
-- `tests` — test suites in `tests/` or `scripts/`
+- `ui` — React components in `src/features/`, `src/ui/`, or `src/App.tsx`
+- `export` — CSV/JSON/binary export utilities in `src/services/exportService.ts`
+- `tests` — test suites in `tests/`
 - `deps` — dependency changes in `package.json` / `bun.lock`
 
 ### Writing Rules
@@ -69,5 +69,5 @@ bun run build
 
 - **`bun check`**: Runs Biome (`biome check --write`) to format and lint the codebase. Fix all errors, warnings, and notices properly (e.g. via TypeScript types and narrowing) rather than suppressing them with `biome-ignore`.
 - **`bun run typecheck`**: Runs `tsc --noEmit` to verify strict TypeScript compilation.
-- **`bun test`**: Runs the full test suite across `tests/` and `scripts/`.
+- **`bun test`**: Runs the full test suite across `tests/`.
 - **`bun run build`**: Verifies the production Vite bundle builds cleanly.

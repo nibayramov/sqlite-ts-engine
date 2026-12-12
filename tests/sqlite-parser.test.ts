@@ -1,7 +1,7 @@
 import { Database as NativeBunSqlite } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
-import { Database } from '../src/lib/sqlite/engine/database';
-import { createSampleTestDbBytes } from '../tests/helpers';
+import { Database } from '../src/lib/sqlite';
+import { createSampleTestDbBytes } from './helpers';
 
 const rawBytes = createSampleTestDbBytes();
 

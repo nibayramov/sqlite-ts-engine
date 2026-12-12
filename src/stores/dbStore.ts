@@ -3,7 +3,7 @@ import type {
   ColumnInfo,
   NewColumnDraft,
   SchemaItem,
-} from '../lib/sqlite/core/types';
+} from '../lib/sqlite';
 import { exportDatabaseBytes } from '../services/exportService';
 import {
   clearPersistedSessionMeta,

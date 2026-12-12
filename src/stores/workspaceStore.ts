@@ -1,4 +1,4 @@
-import type { QueryResult, SchemaItem } from '../lib/sqlite/core/types';
+import type { QueryResult, SchemaItem } from '../lib/sqlite';
 import { sqliteClient } from '../workers/sqliteClient';
 import { createStore } from './createStore';
 import { dbStore, notifyDatabaseMutated } from './dbStore';

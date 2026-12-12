@@ -1,4 +1,4 @@
-import type { CellValue, ColumnInfo } from '../lib/sqlite/core/types';
+import type { CellValue, ColumnInfo } from '../lib/sqlite';
 
 export type ValueEditType = 'TEXT' | 'INTEGER' | 'REAL' | 'BLOB' | 'NULL';
 

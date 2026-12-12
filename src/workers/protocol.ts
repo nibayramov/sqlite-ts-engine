@@ -4,7 +4,7 @@ import type {
   NewColumnDraft,
   QueryResult,
   SchemaItem,
-} from '../lib/sqlite/core/types';
+} from '../lib/sqlite';
 import type { LocalFileHandleLike } from '../services/localFileSync';
 
 interface TablePageQuery {

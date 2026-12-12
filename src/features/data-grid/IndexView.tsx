@@ -10,7 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import type { SchemaItem } from '../../lib/sqlite/core/types';
+import type { SchemaItem } from '../../lib/sqlite';
 import { useStore } from '../../stores/createStore';
 import { dbStore, dropSchemaObject } from '../../stores/dbStore';
 import { pushToast } from '../../stores/toastStore';

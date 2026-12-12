@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo } from 'react';
-import type { CellValue } from '../../lib/sqlite/core/types';
+import type { CellValue } from '../../lib/sqlite';
 import { useStore } from '../../stores/createStore';
 import { dbStore, deleteRowInDb, editCellInDb } from '../../stores/dbStore';
 import { openAddRowModal, openEditViewModal } from '../../stores/uiStore';

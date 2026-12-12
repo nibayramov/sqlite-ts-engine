@@ -1,5 +1,5 @@
 import { memo, useState } from 'react';
-import type { NewColumnDraft } from '../../lib/sqlite/core/types';
+import type { NewColumnDraft } from '../../lib/sqlite';
 import { SQLITE_TYPES } from '../../services/sqlBuilder';
 import { addColumnToTable } from '../../stores/dbStore';
 import { Modal } from '../../ui/Modal';

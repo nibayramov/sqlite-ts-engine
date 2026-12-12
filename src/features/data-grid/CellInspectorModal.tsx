@@ -1,6 +1,6 @@
 import { Braces, Check, Download, Upload } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import type { CellValue, ColumnInfo } from '../../lib/sqlite/core/types';
+import type { CellValue, ColumnInfo } from '../../lib/sqlite';
 import {
   bytesToSpacedHex,
   coerceEditedCellValue,

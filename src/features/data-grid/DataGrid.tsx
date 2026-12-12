@@ -22,11 +22,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type {
-  CellValue,
-  ColumnInfo,
-  QueryResult,
-} from '../../lib/sqlite/core/types';
+import type { CellValue, ColumnInfo, QueryResult } from '../../lib/sqlite';
 import {
   coerceInlineCellValue,
   formatCellPreview,

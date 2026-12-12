@@ -1,4 +1,4 @@
-import type { CellValue, QueryResult } from '../lib/sqlite/core/types';
+import type { CellValue, QueryResult } from '../lib/sqlite';
 
 function formatCellForExport(val: CellValue): string {
   if (val === null) return '';
