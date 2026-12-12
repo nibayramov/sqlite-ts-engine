@@ -3,7 +3,7 @@
  * for Hybrid (OPFS + local OS file sync) persistence.
  */
 
-export interface WritableFileStreamLike {
+interface WritableFileStreamLike {
   write(data: Uint8Array | Blob): Promise<void>;
   seek?(position: number): Promise<void>;
   truncate?(size: number): Promise<void>;
@@ -47,7 +47,7 @@ interface DataTransferItemWithHandle extends DataTransferItem {
   getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
 }
 
-export interface PersistedSessionMeta {
+interface PersistedSessionMeta {
   fileName: string;
   fileSize: number;
   updatedAt: number;
@@ -69,7 +69,7 @@ const ACTIVE_SESSION_KEY = 'active';
 
 export const FS_ACCESS_FLAG_URL = 'chrome://flags/#file-system-access-api';
 
-export type FileSystemAccessStatus =
+type FileSystemAccessStatus =
   | { supported: true }
   | {
       supported: false;
@@ -174,25 +174,6 @@ export async function ensureHandleWritePermission(
   return true;
 }
 
-export async function writeBytesToFileHandle(
-  handle: LocalFileHandleLike,
-  bytes: Uint8Array,
-  requestPermission = false,
-): Promise<void> {
-  const allowed = await ensureHandleWritePermission(handle, requestPermission);
-  if (!allowed) {
-    throw new Error('Write permission to the local file was not granted.');
-  }
-  const writable = await handle.createWritable();
-  try {
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    await writable.write(copy);
-  } finally {
-    await writable.close();
-  }
-}
-
 function openSessionDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -212,71 +193,52 @@ function openSessionDb(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function savePersistedSessionMeta(
+async function runSessionTx<T>(
+  mode: IDBTransactionMode,
+  fallback: T,
+  op: (store: IDBObjectStore) => IDBRequest | undefined,
+): Promise<T> {
+  const idb = await openSessionDb();
+  if (!idb) return fallback;
+  return new Promise<T>((resolve) => {
+    const finish = (value: T) => {
+      idb.close();
+      resolve(value);
+    };
+    try {
+      const tx = idb.transaction(IDB_STORE, mode);
+      const req = op(tx.objectStore(IDB_STORE));
+      if (mode === 'readonly' && req) {
+        req.onsuccess = () => finish((req.result as T | undefined) ?? fallback);
+        req.onerror = () => finish(fallback);
+      } else {
+        tx.oncomplete = () => finish(fallback);
+        tx.onerror = () => finish(fallback);
+      }
+    } catch {
+      finish(fallback);
+    }
+  });
+}
+
+export function savePersistedSessionMeta(
   meta: PersistedSessionMeta,
 ): Promise<void> {
-  const idb = await openSessionDb();
-  if (!idb) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = idb.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(meta, ACTIVE_SESSION_KEY);
-      tx.oncomplete = () => {
-        idb.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        idb.close();
-        resolve();
-      };
-    } catch {
-      idb.close();
-      resolve();
-    }
+  return runSessionTx('readwrite', undefined, (store) => {
+    store.put(meta, ACTIVE_SESSION_KEY);
+    return undefined;
   });
 }
 
-export async function loadPersistedSessionMeta(): Promise<PersistedSessionMeta | null> {
-  const idb = await openSessionDb();
-  if (!idb) return null;
-  return new Promise((resolve) => {
-    try {
-      const tx = idb.transaction(IDB_STORE, 'readonly');
-      const req = tx.objectStore(IDB_STORE).get(ACTIVE_SESSION_KEY);
-      req.onsuccess = () => {
-        idb.close();
-        const result = req.result as PersistedSessionMeta | undefined;
-        resolve(result ?? null);
-      };
-      req.onerror = () => {
-        idb.close();
-        resolve(null);
-      };
-    } catch {
-      idb.close();
-      resolve(null);
-    }
-  });
+export function loadPersistedSessionMeta(): Promise<PersistedSessionMeta | null> {
+  return runSessionTx<PersistedSessionMeta | null>('readonly', null, (store) =>
+    store.get(ACTIVE_SESSION_KEY),
+  );
 }
 
-export async function clearPersistedSessionMeta(): Promise<void> {
-  const idb = await openSessionDb();
-  if (!idb) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = idb.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).delete(ACTIVE_SESSION_KEY);
-      tx.oncomplete = () => {
-        idb.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        idb.close();
-        resolve();
-      };
-    } catch {
-      idb.close();
-      resolve();
-    }
+export function clearPersistedSessionMeta(): Promise<void> {
+  return runSessionTx('readwrite', undefined, (store) => {
+    store.delete(ACTIVE_SESSION_KEY);
+    return undefined;
   });
 }

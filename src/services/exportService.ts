@@ -53,19 +53,22 @@ export function exportAsJson(result: QueryResult, filename: string): void {
   );
 }
 
-export function exportDatabaseBytes(bytes: Uint8Array, filename: string): void {
+function downloadBytes(
+  bytes: Uint8Array,
+  filename: string,
+  mimeType: string,
+): void {
   const copy = new Uint8Array(bytes.byteLength);
   copy.set(bytes);
-  downloadBlob(new Blob([copy], { type: 'application/x-sqlite3' }), filename);
+  downloadBlob(new Blob([copy], { type: mimeType }), filename);
+}
+
+export function exportDatabaseBytes(bytes: Uint8Array, filename: string): void {
+  downloadBytes(bytes, filename, 'application/x-sqlite3');
 }
 
 export function downloadBinaryBytes(bytes: Uint8Array, filename: string): void {
-  const copy = new Uint8Array(bytes.byteLength);
-  copy.set(bytes);
-  downloadBlob(
-    new Blob([copy.buffer], { type: 'application/octet-stream' }),
-    filename,
-  );
+  downloadBytes(bytes, filename, 'application/octet-stream');
 }
 
 function downloadBlob(blob: Blob, filename: string): void {

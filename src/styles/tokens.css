@@ -62,16 +62,9 @@
   --scrollbar-thumb: rgba(161, 161, 170, 0.24);
   --scrollbar-thumb-hover: rgba(161, 161, 170, 0.42);
 
-  /* Radii & layering */
+  /* Radii */
   --radius-sm: 4px;
   --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
-
-  --z-sticky: 10;
-  --z-modal: 50;
-  --z-toast: 80;
-  --z-overlay: 100;
 
   /* Typography */
   --sans:

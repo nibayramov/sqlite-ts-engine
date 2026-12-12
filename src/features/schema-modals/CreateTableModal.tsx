@@ -1,11 +1,10 @@
 import { Plus, Trash2 } from 'lucide-react';
 import { memo, useState } from 'react';
 import type { NewColumnDraft } from '../../lib/sqlite/core/types';
+import { SQLITE_TYPES } from '../../services/sqlBuilder';
 import { createTableInDb } from '../../stores/dbStore';
 import { reconcileSelectedObject } from '../../stores/workspaceStore';
 import { Modal } from '../../ui/Modal';
-
-const SQLITE_TYPES = ['INTEGER', 'TEXT', 'REAL', 'NUMERIC', 'BLOB'];
 
 interface ColumnDraftWithId extends NewColumnDraft {
   id: number;

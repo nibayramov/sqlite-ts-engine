@@ -20,7 +20,6 @@ export const Modal = memo(function Modal({
   onClose,
   children,
 }: ModalProps) {
-  const cardRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -49,7 +48,6 @@ export const Modal = memo(function Modal({
         onClick={onClose}
       />
       <div
-        ref={cardRef}
         role="dialog"
         aria-modal="true"
         className={`relative z-10 flex max-h-[85vh] w-full flex-col rounded-[10px] border border-border bg-bg-elevated shadow-[var(--shadow-modal)] ${SIZE_CLASSES[size]}`}

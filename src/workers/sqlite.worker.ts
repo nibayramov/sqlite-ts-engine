@@ -76,7 +76,6 @@ function startBackgroundOpfsSeed(bytes: Uint8Array): void {
       if (version === opfsSeedVersion) {
         opfsSeeded = ok;
         opfsSeedPromise = null;
-        emitEvent({ kind: 'event', type: 'opfsSeeded', ok });
       }
       return ok;
     })
@@ -84,7 +83,6 @@ function startBackgroundOpfsSeed(bytes: Uint8Array): void {
       if (version === opfsSeedVersion) {
         opfsSeeded = false;
         opfsSeedPromise = null;
-        emitEvent({ kind: 'event', type: 'opfsSeeded', ok: false });
       }
       return false;
     });

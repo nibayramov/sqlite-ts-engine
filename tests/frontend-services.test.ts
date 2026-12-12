@@ -5,7 +5,7 @@ import {
   coerceEditedCellValue,
   coerceInlineCellValue,
   coerceInsertFieldValue,
-  detectBlobImageDataUrl,
+  createBlobImageObjectUrl,
   detectValueType,
   formatCellPreview,
   parseHexInput,
@@ -137,13 +137,15 @@ describe('cellCodec service', () => {
     expect(() => parseHexInput('ABC')).toThrow();
   });
 
-  it('detects PNG and non-image blobs', () => {
+  it('detects PNG and non-image blobs via object URLs', () => {
     const png = new Uint8Array([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
-    expect(detectBlobImageDataUrl(png)).toStartWith('data:image/png;base64,');
+    const url = createBlobImageObjectUrl(png);
+    expect(url).toStartWith('blob:');
+    if (url) URL.revokeObjectURL(url);
     expect(
-      detectBlobImageDataUrl(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])),
+      createBlobImageObjectUrl(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])),
     ).toBeNull();
   });
 

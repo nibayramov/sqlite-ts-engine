@@ -6,12 +6,12 @@
  *   linked local files so opening and editing never copy hundreds of MB into OPFS.
  */
 
-export interface BytePatch {
+interface BytePatch {
   offset: number;
   bytes: Uint8Array;
 }
 
-export interface PatchLogData {
+interface PatchLogData {
   baseTotalBytes: number;
   patches: BytePatch[];
 }

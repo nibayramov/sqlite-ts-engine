@@ -14,6 +14,20 @@ import {
 import { DataGrid } from './DataGrid';
 import { IndexView } from './IndexView';
 
+function resolveBrowseRow(rowIndex: number) {
+  const { browseResult: currentResult, selectedObject: currentObj } =
+    workspaceStore.getState();
+  const currentItem = dbStore
+    .getState()
+    .schema.find((s) => s.name === currentObj);
+  const pageIdx = currentResult?.rowIndices
+    ? currentResult.rowIndices.indexOf(rowIndex)
+    : rowIndex;
+  const row = pageIdx >= 0 ? currentResult?.values[pageIdx] : undefined;
+  if (!currentObj || !currentItem?.columns || !row) return null;
+  return { tableName: currentObj, columns: currentItem.columns, row };
+}
+
 export const BrowseView = memo(function BrowseView() {
   const schema = useStore(dbStore, (s) => s.schema);
   const selectedObject = useStore(workspaceStore, (s) => s.selectedObject);
@@ -33,43 +47,17 @@ export const BrowseView = memo(function BrowseView() {
 
   const handleEditCell = useCallback(
     (rowIndex: number, colIndex: number, newValue: CellValue) => {
-      const { browseResult: currentResult, selectedObject: currentObj } =
-        workspaceStore.getState();
-      const currentItem = dbStore
-        .getState()
-        .schema.find((s) => s.name === currentObj);
-      const pageIdx = currentResult?.rowIndices
-        ? currentResult.rowIndices.indexOf(rowIndex)
-        : rowIndex;
-      const row = pageIdx >= 0 ? currentResult?.values[pageIdx] : undefined;
-      if (!currentObj || !currentItem?.columns || !row) return;
-      return editCellInDb({
-        tableName: currentObj,
-        columns: currentItem.columns,
-        row,
-        colIndex,
-        newValue,
-      });
+      const target = resolveBrowseRow(rowIndex);
+      if (!target) return;
+      return editCellInDb({ ...target, colIndex, newValue });
     },
     [],
   );
 
   const handleDeleteRow = useCallback((rowIndex: number) => {
-    const { browseResult: currentResult, selectedObject: currentObj } =
-      workspaceStore.getState();
-    const currentItem = dbStore
-      .getState()
-      .schema.find((s) => s.name === currentObj);
-    const pageIdx = currentResult?.rowIndices
-      ? currentResult.rowIndices.indexOf(rowIndex)
-      : rowIndex;
-    const row = pageIdx >= 0 ? currentResult?.values[pageIdx] : undefined;
-    if (!currentObj || !currentItem?.columns || !row) return;
-    return deleteRowInDb({
-      tableName: currentObj,
-      columns: currentItem.columns,
-      row,
-    });
+    const target = resolveBrowseRow(rowIndex);
+    if (!target) return;
+    return deleteRowInDb(target);
   }, []);
 
   const handleEditViewSql = useMemo(() => {

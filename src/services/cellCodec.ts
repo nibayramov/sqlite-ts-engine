@@ -102,18 +102,6 @@ export function createBlobImageObjectUrl(bytes: Uint8Array): string | null {
   return URL.createObjectURL(new Blob([copy], { type: info.mime }));
 }
 
-export function detectBlobImageDataUrl(bytes: Uint8Array): string | null {
-  const info = detectBlobImageInfo(bytes);
-  if (!info) return null;
-
-  let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < info.slice.length; i += chunk) {
-    bin += String.fromCharCode(...info.slice.subarray(i, i + chunk));
-  }
-  return `data:${info.mime};base64,${btoa(bin)}`;
-}
-
 export function detectColumnEditType(
   colMeta?: ColumnInfo,
 ): Exclude<ValueEditType, 'NULL'> {

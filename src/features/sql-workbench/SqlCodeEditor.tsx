@@ -265,5 +265,5 @@ export const SqlCodeEditor = memo(function SqlCodeEditor({
     }
   }, [value]);
 
-  return <div ref={hostRef} className="sql-cm-container" />;
+  return <div ref={hostRef} />;
 });

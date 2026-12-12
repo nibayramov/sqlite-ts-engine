@@ -2,7 +2,7 @@ import { createStore } from './createStore';
 
 export type ToastKind = 'error' | 'success' | 'info';
 
-export interface ToastItem {
+interface ToastItem {
   id: string;
   kind: ToastKind;
   message: string;

@@ -42,6 +42,44 @@ const VIEW_ICON = <Eye size={14} />;
 const INDEX_ICON = <ListTree size={14} />;
 const TRIGGER_ICON = <Zap size={14} />;
 
+function DropConfirmButton({
+  kind,
+  name,
+  dropKey,
+  isConfirming,
+  onRequestConfirmDrop,
+  onConfirmDrop,
+}: {
+  kind: 'table' | 'view' | 'index';
+  name: string;
+  dropKey: string;
+  isConfirming: boolean;
+  onRequestConfirmDrop: (dropKey: string) => void;
+  onConfirmDrop: (kind: 'table' | 'view' | 'index', name: string) => void;
+}) {
+  if (isConfirming) {
+    return (
+      <button
+        type="button"
+        className="cursor-pointer rounded border-0 bg-danger px-1.5 py-0.5 text-[11px] font-semibold text-text-on-accent"
+        onClick={() => onConfirmDrop(kind, name)}
+      >
+        Drop?
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+      title={`Drop ${kind} ${name}`}
+      onClick={() => onRequestConfirmDrop(dropKey)}
+    >
+      <Trash2 size={12} />
+    </button>
+  );
+}
+
 interface SchemaItemRowProps {
   item: SchemaItem;
   icon: React.ReactNode;
@@ -136,24 +174,14 @@ const SchemaItemRow = memo(function SchemaItemRow({
               >
                 <Columns3 size={12} />
               </button>
-              {isConfirming ? (
-                <button
-                  type="button"
-                  className="cursor-pointer rounded border-0 bg-danger px-1.5 py-0.5 text-[11px] font-semibold text-text-on-accent"
-                  onClick={() => onConfirmDrop('table', item.name)}
-                >
-                  Drop?
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                  title={`Drop table ${item.name}`}
-                  onClick={() => onRequestConfirmDrop(dropKey)}
-                >
-                  <Trash2 size={12} />
-                </button>
-              )}
+              <DropConfirmButton
+                kind="table"
+                name={item.name}
+                dropKey={dropKey}
+                isConfirming={isConfirming}
+                onRequestConfirmDrop={onRequestConfirmDrop}
+                onConfirmDrop={onConfirmDrop}
+              />
             </div>
           )}
           {sectionKind === 'view' && (
@@ -166,24 +194,14 @@ const SchemaItemRow = memo(function SchemaItemRow({
               >
                 <Code2 size={12} />
               </button>
-              {isConfirming ? (
-                <button
-                  type="button"
-                  className="cursor-pointer rounded border-0 bg-danger px-1.5 py-0.5 text-[11px] font-semibold text-text-on-accent"
-                  onClick={() => onConfirmDrop('view', item.name)}
-                >
-                  Drop?
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                  title={`Drop view ${item.name}`}
-                  onClick={() => onRequestConfirmDrop(dropKey)}
-                >
-                  <Trash2 size={12} />
-                </button>
-              )}
+              <DropConfirmButton
+                kind="view"
+                name={item.name}
+                dropKey={dropKey}
+                isConfirming={isConfirming}
+                onRequestConfirmDrop={onRequestConfirmDrop}
+                onConfirmDrop={onConfirmDrop}
+              />
             </div>
           )}
           {sectionKind === 'index' && (
@@ -191,24 +209,14 @@ const SchemaItemRow = memo(function SchemaItemRow({
               <div
                 className={`${isConfirming ? 'inline-flex' : 'hidden group-hover:inline-flex'} items-center gap-0.5`}
               >
-                {isConfirming ? (
-                  <button
-                    type="button"
-                    className="cursor-pointer rounded border-0 bg-danger px-1.5 py-0.5 text-[11px] font-semibold text-text-on-accent"
-                    onClick={() => onConfirmDrop('index', item.name)}
-                  >
-                    Drop?
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-                    title={`Drop index ${item.name}`}
-                    onClick={() => onRequestConfirmDrop(dropKey)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                )}
+                <DropConfirmButton
+                  kind="index"
+                  name={item.name}
+                  dropKey={dropKey}
+                  isConfirming={isConfirming}
+                  onRequestConfirmDrop={onRequestConfirmDrop}
+                  onConfirmDrop={onConfirmDrop}
+                />
               </div>
               {item.unique && !isConfirming && (
                 <span

@@ -1,11 +1,11 @@
 import { createStore } from './createStore';
 
-export type ViewModalState =
+type ViewModalState =
   | { mode: 'create' }
   | { mode: 'edit'; name: string; sql: string | null }
   | null;
 
-export interface UiState {
+interface UiState {
   showCreateTable: boolean;
   addColumnTarget: string | null;
   showAddRow: boolean;

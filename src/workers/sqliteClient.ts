@@ -81,15 +81,6 @@ class SqliteWorkerClient {
       worker.postMessage({ ...action, id }, transfer ?? []);
     });
   }
-
-  dispose(): void {
-    for (const [, entry] of this.pending) {
-      entry.reject(new Error('SQLite worker disposed.'));
-    }
-    this.pending.clear();
-    this.worker?.terminate();
-    this.worker = null;
-  }
 }
 
 export const sqliteClient = new SqliteWorkerClient();

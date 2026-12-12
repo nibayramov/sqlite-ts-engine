@@ -21,17 +21,17 @@ import { sqliteClient } from '../workers/sqliteClient';
 import { createStore } from './createStore';
 import { pushToast } from './toastStore';
 
-export type StorageMode = 'memory' | 'opfs' | 'hybrid';
-export type SyncStatus = 'idle' | 'saving' | 'synced' | 'unsynced' | 'error';
+type StorageMode = 'memory' | 'opfs' | 'hybrid';
+type SyncStatus = 'idle' | 'saving' | 'synced' | 'unsynced' | 'error';
 
-export interface RecoverableSessionInfo {
+interface RecoverableSessionInfo {
   fileName: string;
   fileSize: number;
   updatedAt: number;
   hasHandle: boolean;
 }
 
-export interface DbState {
+interface DbState {
   fileName: string | null;
   fileSize: number;
   isDirty: boolean;
@@ -45,11 +45,10 @@ export interface DbState {
   hasLocalFileHandle: boolean;
   autoSync: boolean;
   pendingEditCount: number;
-  lastSyncedAt: number | null;
   recoverableSession: RecoverableSessionInfo | null;
 }
 
-export const dbStore = createStore<DbState>({
+const INITIAL_DB_STATE: DbState = {
   fileName: null,
   fileSize: 0,
   isDirty: false,
@@ -63,9 +62,10 @@ export const dbStore = createStore<DbState>({
   hasLocalFileHandle: false,
   autoSync: true,
   pendingEditCount: 0,
-  lastSyncedAt: null,
   recoverableSession: null,
-});
+};
+
+export const dbStore = createStore<DbState>(INITIAL_DB_STATE);
 
 const FAST_AUTO_SYNC_DEBOUNCE_MS = 500;
 const LARGE_FULL_SYNC_DEBOUNCE_MS = 3500;
@@ -185,8 +185,6 @@ export async function resumeRecoverableSession(): Promise<boolean> {
       hasLocalFileHandle: Boolean(restoredHandle),
       autoSync: defaultAutoSyncForSize(fileSize),
       pendingEditCount,
-      lastSyncedAt:
-        restoredHandle && pendingEditCount === 0 ? Date.now() : null,
       recoverableSession: null,
     }));
 
@@ -210,7 +208,7 @@ export async function resumeRecoverableSession(): Promise<boolean> {
   }
 }
 
-export async function openDatabaseBytes(
+async function openDatabaseBytes(
   bytes: Uint8Array,
   name: string,
   localHandle: LocalFileHandleLike | null = null,
@@ -276,7 +274,6 @@ export async function openDatabaseBytes(
       hasLocalFileHandle: Boolean(verifiedHandle),
       autoSync,
       pendingEditCount: 0,
-      lastSyncedAt: verifiedHandle ? Date.now() : null,
       recoverableSession: null,
     }));
 
@@ -379,7 +376,6 @@ export async function createNewDatabase(): Promise<boolean> {
       hasLocalFileHandle: false,
       autoSync: true,
       pendingEditCount: 0,
-      lastSyncedAt: null,
       recoverableSession: null,
     }));
     return true;
@@ -400,23 +396,7 @@ export async function closeDatabase(): Promise<void> {
     .request({ type: 'close', clearOpfs: true })
     .catch(() => undefined);
   await clearPersistedSessionMeta();
-  dbStore.setState({
-    fileName: null,
-    fileSize: 0,
-    isDirty: false,
-    loading: false,
-    schema: [],
-    mutationVersion: 0,
-    storageMode: 'memory',
-    syncStatus: 'idle',
-    syncProgress: null,
-    syncError: null,
-    hasLocalFileHandle: false,
-    autoSync: true,
-    pendingEditCount: 0,
-    lastSyncedAt: null,
-    recoverableSession: null,
-  });
+  dbStore.setState(INITIAL_DB_STATE);
 }
 
 export async function syncToLocalFileNow(options?: {
@@ -461,7 +441,6 @@ export async function syncToLocalFileNow(options?: {
         syncProgress: null,
         syncError: null,
         pendingEditCount: result.pendingEditCount,
-        lastSyncedAt: now,
       });
 
       const currentName = dbStore.getState().fileName ?? handle.name;
@@ -503,7 +482,7 @@ export async function syncToLocalFileNow(options?: {
   return syncInFlight;
 }
 
-export async function linkLocalFileAndSync(): Promise<boolean> {
+async function linkLocalFileAndSync(): Promise<boolean> {
   const { fileName, fileSize } = dbStore.getState();
   if (!fileName) return false;
   if (!supportsFileSystemAccess()) {
@@ -618,16 +597,23 @@ export function notifyDatabaseMutated(
   }
 }
 
-export async function createTableInDb(
-  tableName: string,
-  columns: NewColumnDraft[],
-): Promise<SchemaItem[]> {
+type MutationAction = Extract<
+  Parameters<typeof sqliteClient.request>[0],
+  {
+    type:
+      | 'createTable'
+      | 'addColumn'
+      | 'dropObject'
+      | 'saveView'
+      | 'editCell'
+      | 'insertRow'
+      | 'deleteRow';
+  }
+>;
+
+async function runMutation(action: MutationAction): Promise<SchemaItem[]> {
   const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-    await sqliteClient.request({
-      type: 'createTable',
-      tableName,
-      columns,
-    });
+    await sqliteClient.request(action);
   notifyDatabaseMutated(
     schema,
     fileSize,
@@ -638,24 +624,18 @@ export async function createTableInDb(
   return schema;
 }
 
-export async function addColumnToTable(
+export function createTableInDb(
+  tableName: string,
+  columns: NewColumnDraft[],
+): Promise<SchemaItem[]> {
+  return runMutation({ type: 'createTable', tableName, columns });
+}
+
+export function addColumnToTable(
   tableName: string,
   column: NewColumnDraft,
 ): Promise<SchemaItem[]> {
-  const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-    await sqliteClient.request({
-      type: 'addColumn',
-      tableName,
-      column,
-    });
-  notifyDatabaseMutated(
-    schema,
-    fileSize,
-    opfsSaved,
-    deltaKind,
-    pendingEditCount,
-  );
-  return schema;
+  return runMutation({ type: 'addColumn', tableName, column });
 }
 
 export async function dropSchemaObject(
@@ -663,20 +643,7 @@ export async function dropSchemaObject(
   name: string,
 ): Promise<SchemaItem[] | null> {
   try {
-    const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-      await sqliteClient.request({
-        type: 'dropObject',
-        kind,
-        name,
-      });
-    notifyDatabaseMutated(
-      schema,
-      fileSize,
-      opfsSaved,
-      deltaKind,
-      pendingEditCount,
-    );
-    return schema;
+    return await runMutation({ type: 'dropObject', kind, name });
   } catch (err) {
     pushToast(
       'error',
@@ -686,25 +653,13 @@ export async function dropSchemaObject(
   }
 }
 
-export async function saveViewInDb(params: {
+export function saveViewInDb(params: {
   mode: 'create' | 'edit';
   previousName?: string;
   name: string;
   selectSql: string;
 }): Promise<SchemaItem[]> {
-  const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-    await sqliteClient.request({
-      type: 'saveView',
-      ...params,
-    });
-  notifyDatabaseMutated(
-    schema,
-    fileSize,
-    opfsSaved,
-    deltaKind,
-    pendingEditCount,
-  );
-  return schema;
+  return runMutation({ type: 'saveView', ...params });
 }
 
 export async function editCellInDb(params: {
@@ -715,18 +670,7 @@ export async function editCellInDb(params: {
   newValue: CellValue;
 }): Promise<void> {
   try {
-    const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-      await sqliteClient.request({
-        type: 'editCell',
-        ...params,
-      });
-    notifyDatabaseMutated(
-      schema,
-      fileSize,
-      opfsSaved,
-      deltaKind,
-      pendingEditCount,
-    );
+    await runMutation({ type: 'editCell', ...params });
   } catch (err) {
     pushToast(
       'error',
@@ -740,18 +684,7 @@ export async function insertRowInDb(params: {
   columns: ColumnInfo[];
   values: CellValue[];
 }): Promise<void> {
-  const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-    await sqliteClient.request({
-      type: 'insertRow',
-      ...params,
-    });
-  notifyDatabaseMutated(
-    schema,
-    fileSize,
-    opfsSaved,
-    deltaKind,
-    pendingEditCount,
-  );
+  await runMutation({ type: 'insertRow', ...params });
 }
 
 export async function deleteRowInDb(params: {
@@ -760,18 +693,7 @@ export async function deleteRowInDb(params: {
   row: CellValue[];
 }): Promise<void> {
   try {
-    const { schema, fileSize, opfsSaved, deltaKind, pendingEditCount } =
-      await sqliteClient.request({
-        type: 'deleteRow',
-        ...params,
-      });
-    notifyDatabaseMutated(
-      schema,
-      fileSize,
-      opfsSaved,
-      deltaKind,
-      pendingEditCount,
-    );
+    await runMutation({ type: 'deleteRow', ...params });
   } catch (err) {
     pushToast(
       'error',

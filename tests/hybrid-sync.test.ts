@@ -3,7 +3,6 @@ import { Database } from '../src/lib/sqlite';
 import {
   ensureHandleWritePermission,
   type LocalFileHandleLike,
-  writeBytesToFileHandle,
 } from '../src/services/localFileSync';
 import { OpfsSessionStorage } from '../src/workers/opfsStorage';
 
@@ -262,10 +261,8 @@ describe('Hybrid OPFS + File System Access sync helpers', () => {
     db.close();
   });
 
-  it('verifies permissions and writes bytes atomically to a LocalFileHandleLike', async () => {
+  it('verifies readwrite permission checks on a LocalFileHandleLike', async () => {
     let permission: PermissionState = 'prompt';
-    const writtenChunks: Uint8Array[] = [];
-    let writableClosed = false;
 
     const handle: LocalFileHandleLike = {
       kind: 'file',
@@ -277,25 +274,12 @@ describe('Hybrid OPFS + File System Access sync helpers', () => {
         return permission;
       },
       createWritable: async () => ({
-        write: async (data) => {
-          writtenChunks.push(
-            data instanceof Uint8Array
-              ? data
-              : new Uint8Array(await data.arrayBuffer()),
-          );
-        },
-        close: async () => {
-          writableClosed = true;
-        },
+        write: async () => undefined,
+        close: async () => undefined,
       }),
     };
 
     expect(await ensureHandleWritePermission(handle, false)).toBe(false);
     expect(await ensureHandleWritePermission(handle, true)).toBe(true);
-
-    const payload = new Uint8Array([83, 81, 76, 105, 116, 101]);
-    await writeBytesToFileHandle(handle, payload, false);
-    expect(writtenChunks).toEqual([payload]);
-    expect(writableClosed).toBe(true);
   });
 });

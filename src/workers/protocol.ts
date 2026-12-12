@@ -7,7 +7,7 @@ import type {
 } from '../lib/sqlite/core/types';
 import type { LocalFileHandleLike } from '../services/localFileSync';
 
-export interface TablePageQuery {
+interface TablePageQuery {
   tableName: string;
   limit: number;
   offset: number;
@@ -67,7 +67,7 @@ export type WorkerAction =
 
 export type WorkerRequest = WorkerAction & { id: number };
 
-export interface MutationResult {
+interface MutationResult {
   schema: SchemaItem[];
   fileSize: number;
   opfsSaved: boolean;
@@ -115,14 +115,12 @@ export type WorkerResultMap = {
   serialize: { bytes: Uint8Array };
 };
 
-export type WorkerEvent =
-  | {
-      kind: 'event';
-      type: 'syncProgress';
-      percent: number;
-      phase: 'delta' | 'full';
-    }
-  | { kind: 'event'; type: 'opfsSeeded'; ok: boolean };
+export type WorkerEvent = {
+  kind: 'event';
+  type: 'syncProgress';
+  percent: number;
+  phase: 'delta' | 'full';
+};
 
 export type WorkerResponse =
   | { id: number; ok: true; data: WorkerResultMap[keyof WorkerResultMap] }

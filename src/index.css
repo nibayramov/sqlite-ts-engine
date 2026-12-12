@@ -68,10 +68,6 @@
     @apply cursor-pointer rounded-full border border-border bg-bg px-2.5 py-0.5 text-[11px] font-medium text-text-muted transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent;
   }
 
-  .chip-active {
-    @apply border-accent-border bg-accent-soft text-accent;
-  }
-
   .meta-pill {
     @apply rounded border border-border bg-bg px-2 py-0.5 font-mono text-[11px] tabular-nums text-text-muted;
   }

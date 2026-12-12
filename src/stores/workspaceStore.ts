@@ -4,9 +4,9 @@ import { createStore } from './createStore';
 import { dbStore, notifyDatabaseMutated } from './dbStore';
 import { pushToast } from './toastStore';
 
-export type ActiveMode = 'browse' | 'sql';
+type ActiveMode = 'browse' | 'sql';
 
-export interface QueryHistoryEntry {
+interface QueryHistoryEntry {
   id: string;
   sql: string;
   timestamp: number;
@@ -15,7 +15,7 @@ export interface QueryHistoryEntry {
   error?: string;
 }
 
-export interface SqlTab {
+interface SqlTab {
   id: string;
   title: string;
   sql: string;
@@ -23,12 +23,11 @@ export interface SqlTab {
   error: string | null;
 }
 
-export interface WorkspaceState {
+interface WorkspaceState {
   activeMode: ActiveMode;
   selectedObject: string | null;
   // Browse state
   browseResult: QueryResult | null;
-  browseLoading: boolean;
   totalRows: number;
   page: number;
   pageSize: number;
@@ -49,7 +48,6 @@ interface CachedPageEntry {
 
 const HISTORY_STORAGE_KEY = 'sqlite_lens_query_history_v1';
 const PAGE_CACHE_MAX_ENTRIES = 32;
-const LOADING_INDICATOR_DELAY_MS = 120;
 
 function loadPersistedHistory(): QueryHistoryEntry[] {
   if (typeof window === 'undefined') return [];
@@ -91,7 +89,6 @@ export const workspaceStore = createStore<WorkspaceState>({
   activeMode: 'browse',
   selectedObject: null,
   browseResult: null,
-  browseLoading: false,
   totalRows: 0,
   page: 1,
   pageSize: 50,
@@ -114,15 +111,7 @@ const pageCache = new Map<string, CachedPageEntry>();
 const inFlightQueries = new Map<string, Promise<CachedPageEntry | null>>();
 let cachedMutationVersion = -1;
 let latestPageQueryToken = 0;
-let loadingTimer: ReturnType<typeof setTimeout> | null = null;
 let prefetchTimer: ReturnType<typeof setTimeout> | null = null;
-
-function clearLoadingTimer(): void {
-  if (loadingTimer !== null) {
-    clearTimeout(loadingTimer);
-    loadingTimer = null;
-  }
-}
 
 function clearPrefetchTimer(): void {
   if (prefetchTimer !== null) {
@@ -131,7 +120,7 @@ function clearPrefetchTimer(): void {
   }
 }
 
-export function clearBrowsePageCache(): void {
+function clearBrowsePageCache(): void {
   pageCache.clear();
   inFlightQueries.clear();
   clearPrefetchTimer();
@@ -309,58 +298,44 @@ dbStore.subscribe(() => {
   }
 });
 
-export function resetWorkspaceForSchema(schema: SchemaItem[]): void {
+function resetWorkspaceState(
+  initialSql: string,
+  selectedObject: string | null,
+): void {
   clearBrowsePageCache();
   liveSqlBuffer.clear();
+  const freshTab = createInitialTab(initialSql);
+  liveSqlBuffer.set(freshTab.id, initialSql);
+  workspaceStore.setState({
+    activeMode: 'browse',
+    selectedObject,
+    browseResult: null,
+    totalRows: 0,
+    page: 1,
+    sortColumn: null,
+    sortDirection: 'ASC',
+    searchTerm: '',
+    sqlTabs: [freshTab],
+    activeSqlTabId: freshTab.id,
+    sqlRunning: false,
+  });
+}
+
+export function resetWorkspaceForSchema(schema: SchemaItem[]): void {
   const firstBrowsable = schema.find(
     (s) => s.type === 'table' || s.type === 'view',
   );
   const starterSql = firstBrowsable
     ? `SELECT * FROM "${firstBrowsable.name}" LIMIT 50;`
     : `CREATE TABLE notes (\n  id INTEGER PRIMARY KEY,\n  title TEXT NOT NULL,\n  body TEXT\n);`;
-
-  const freshTab = createInitialTab(starterSql);
-  liveSqlBuffer.set(freshTab.id, starterSql);
-
-  workspaceStore.setState({
-    activeMode: 'browse',
-    selectedObject: firstBrowsable?.name ?? null,
-    browseResult: null,
-    browseLoading: false,
-    totalRows: 0,
-    page: 1,
-    sortColumn: null,
-    sortDirection: 'ASC',
-    searchTerm: '',
-    sqlTabs: [freshTab],
-    activeSqlTabId: freshTab.id,
-    sqlRunning: false,
-  });
-
+  resetWorkspaceState(starterSql, firstBrowsable?.name ?? null);
   if (firstBrowsable) {
     void refreshBrowsePage();
   }
 }
 
 export function clearWorkspace(): void {
-  clearBrowsePageCache();
-  liveSqlBuffer.clear();
-  const freshTab = createInitialTab('');
-  liveSqlBuffer.set(freshTab.id, '');
-  workspaceStore.setState({
-    activeMode: 'browse',
-    selectedObject: null,
-    browseResult: null,
-    browseLoading: false,
-    totalRows: 0,
-    page: 1,
-    sortColumn: null,
-    sortDirection: 'ASC',
-    searchTerm: '',
-    sqlTabs: [freshTab],
-    activeSqlTabId: freshTab.id,
-    sqlRunning: false,
-  });
+  resetWorkspaceState('', null);
 }
 
 export function selectSchemaObject(name: string | null): void {
@@ -405,12 +380,10 @@ export function setBrowsePage(nextPage: number): void {
     if (hit) {
       // Instant synchronous 0ms page flip!
       latestPageQueryToken += 1;
-      clearLoadingTimer();
       workspaceStore.setState({
         page: clamped,
         browseResult: hit.result,
         totalRows: hit.totalRows,
-        browseLoading: false,
       });
       scheduleAdjacentPrefetch(
         clamped,
@@ -451,9 +424,7 @@ export function setBrowseSearchTerm(searchTerm: string): void {
   void refreshBrowsePage();
 }
 
-export async function refreshBrowsePage(
-  direction: 1 | -1 | 0 = 0,
-): Promise<void> {
+async function refreshBrowsePage(direction: 1 | -1 | 0 = 0): Promise<void> {
   const {
     selectedObject,
     page,
@@ -464,24 +435,14 @@ export async function refreshBrowsePage(
   } = workspaceStore.getState();
   const { fileName, schema, mutationVersion } = dbStore.getState();
 
-  clearLoadingTimer();
-
   if (!fileName || !selectedObject) {
-    workspaceStore.setState({
-      browseResult: null,
-      totalRows: 0,
-      browseLoading: false,
-    });
+    workspaceStore.setState({ browseResult: null, totalRows: 0 });
     return;
   }
 
   const item = schema.find((s) => s.name === selectedObject);
   if (!item || (item.type !== 'table' && item.type !== 'view')) {
-    workspaceStore.setState({
-      browseResult: null,
-      totalRows: 0,
-      browseLoading: false,
-    });
+    workspaceStore.setState({ browseResult: null, totalRows: 0 });
     return;
   }
 
@@ -502,19 +463,12 @@ export async function refreshBrowsePage(
     workspaceStore.setState({
       browseResult: cached.result,
       totalRows: cached.totalRows,
-      browseLoading: false,
     });
     scheduleAdjacentPrefetch(page, cached.totalRows, pageSize, direction);
     return;
   }
 
   const token = ++latestPageQueryToken;
-  loadingTimer = setTimeout(() => {
-    loadingTimer = null;
-    if (token === latestPageQueryToken) {
-      workspaceStore.setState({ browseLoading: true });
-    }
-  }, LOADING_INDICATOR_DELAY_MS);
 
   try {
     const res = await fetchPageThroughWorker({
@@ -528,17 +482,13 @@ export async function refreshBrowsePage(
       mutationVersion,
     });
     if (token !== latestPageQueryToken || !res) return;
-    clearLoadingTimer();
     workspaceStore.setState({
       browseResult: res.result,
       totalRows: res.totalRows,
-      browseLoading: false,
     });
     scheduleAdjacentPrefetch(page, res.totalRows, pageSize, direction);
   } catch (err) {
     if (token !== latestPageQueryToken) return;
-    clearLoadingTimer();
-    workspaceStore.setState({ browseLoading: false });
     pushToast(
       'error',
       err instanceof Error ? err.message : 'Failed to query table.',
@@ -587,7 +537,7 @@ export function setLiveSqlBuffer(tabId: string, sql: string): void {
 }
 
 /** Read the latest SQL text for a tab (preferring live buffer over stored snapshot). */
-export function getLiveSqlText(tabId: string): string {
+function getLiveSqlText(tabId: string): string {
   const buffered = liveSqlBuffer.get(tabId);
   if (buffered !== undefined) return buffered;
   const tab = workspaceStore.getState().sqlTabs.find((t) => t.id === tabId);
@@ -665,6 +615,36 @@ export function closeSqlTab(tabId: string): void {
   });
 }
 
+function recordQueryOutcome(
+  tabId: string,
+  sql: string,
+  durationMs: number,
+  results: QueryResult[],
+  error: string | null,
+): void {
+  const rowCount = results.reduce((acc, r) => acc + r.values.length, 0);
+  const entry: QueryHistoryEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    sql,
+    timestamp: Date.now(),
+    durationMs,
+    rowCount,
+    ...(error ? { error } : {}),
+  };
+  const nextHistory = [entry, ...workspaceStore.getState().history].slice(
+    0,
+    50,
+  );
+  savePersistedHistory(nextHistory);
+  workspaceStore.setState((prev) => ({
+    sqlRunning: false,
+    history: nextHistory,
+    sqlTabs: prev.sqlTabs.map((t) =>
+      t.id === tabId ? { ...t, results, error } : t,
+    ),
+  }));
+}
+
 export async function runActiveSql(overrideSql?: string): Promise<void> {
   const { activeSqlTabId } = workspaceStore.getState();
   flushLiveSqlToStore(activeSqlTabId);
@@ -688,28 +668,13 @@ export async function runActiveSql(overrideSql?: string): Promise<void> {
       sql: trimmed,
     });
 
-    const totalReturned = results.reduce((acc, r) => acc + r.values.length, 0);
-    const entry: QueryHistoryEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      sql: trimmed,
-      timestamp: Date.now(),
-      durationMs: results[0]?.executionTimeMs ?? performance.now() - start,
-      rowCount: totalReturned,
-    };
-
-    const nextHistory = [entry, ...workspaceStore.getState().history].slice(
-      0,
-      50,
+    recordQueryOutcome(
+      activeSqlTabId,
+      trimmed,
+      results[0]?.executionTimeMs ?? performance.now() - start,
+      results,
+      null,
     );
-    savePersistedHistory(nextHistory);
-
-    workspaceStore.setState((prev) => ({
-      sqlRunning: false,
-      history: nextHistory,
-      sqlTabs: prev.sqlTabs.map((t) =>
-        t.id === activeSqlTabId ? { ...t, results, error: null } : t,
-      ),
-    }));
 
     if (mutated) {
       notifyDatabaseMutated(
@@ -726,27 +691,13 @@ export async function runActiveSql(overrideSql?: string): Promise<void> {
     reconcileSelectedObject(schema);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'SQL execution failed.';
-    const entry: QueryHistoryEntry = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      sql: trimmed,
-      timestamp: Date.now(),
-      durationMs: performance.now() - start,
-      rowCount: 0,
-      error: msg,
-    };
-    const nextHistory = [entry, ...workspaceStore.getState().history].slice(
-      0,
-      50,
+    recordQueryOutcome(
+      activeSqlTabId,
+      trimmed,
+      performance.now() - start,
+      [],
+      msg,
     );
-    savePersistedHistory(nextHistory);
-
-    workspaceStore.setState((prev) => ({
-      sqlRunning: false,
-      history: nextHistory,
-      sqlTabs: prev.sqlTabs.map((t) =>
-        t.id === activeSqlTabId ? { ...t, results: [], error: msg } : t,
-      ),
-    }));
   }
 }
 

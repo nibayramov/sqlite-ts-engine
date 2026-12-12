@@ -6,16 +6,23 @@ import type {
   QueryResult,
   SQLQueryBindings,
 } from '../lib/sqlite';
+import { quoteIdent } from '../lib/sqlite/schema/sqlFormat';
 import { splitSqlStatements } from '../lib/sqlite/sql/tokenizer';
+
+export { quoteIdent };
+
+export const SQLITE_TYPES = [
+  'INTEGER',
+  'TEXT',
+  'REAL',
+  'NUMERIC',
+  'BLOB',
+] as const;
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-export function quoteIdent(name: string): string {
-  return `"${name.replace(/"/g, '""')}"`;
 }
 
 export function formatColumnDef(col: NewColumnDraft): string {
