@@ -139,7 +139,7 @@ const SchemaItemRow = memo(function SchemaItemRow({
               )}
             </button>
           ) : (
-            <span className="w-[17px] shrink-0" />
+            <span className="w-4.25 shrink-0" />
           )}
           <button
             type="button"
@@ -433,7 +433,7 @@ export const Sidebar = memo(function Sidebar() {
   };
 
   return (
-    <aside className="flex min-h-0 w-[260px] shrink-0 flex-col border-r border-border bg-bg-elevated">
+    <aside className="flex min-h-0 w-65 shrink-0 flex-col border-r border-border bg-bg-elevated">
       <div className="flex items-center justify-between gap-1.5 border-b border-border px-3 py-2.5">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">
           Schema

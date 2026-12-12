@@ -248,7 +248,7 @@ export function App() {
         <ModalHost />
 
         {isDragging && (
-          <div className="pointer-events-none fixed inset-0 z-[100] flex items-center justify-center bg-bg/85">
+          <div className="pointer-events-none fixed inset-0 z-100 flex items-center justify-center bg-bg/85">
             <div className="flex flex-col items-center gap-3 rounded-[14px] border-2 border-dashed border-accent bg-bg-elevated px-12 py-9 text-base font-semibold text-accent">
               <FileUp size={36} />
               <span>Drop SQLite file to open</span>

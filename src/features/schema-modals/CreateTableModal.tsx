@@ -125,7 +125,7 @@ export const CreateTableModal = memo(function CreateTableModal({
             </button>
           </div>
 
-          <div className="flex max-h-[280px] flex-col gap-1.5 overflow-y-auto">
+          <div className="flex max-h-70 flex-col gap-1.5 overflow-y-auto">
             {columns.map((col) => (
               <div
                 key={col.id}

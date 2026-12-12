@@ -50,7 +50,7 @@ export const Modal = memo(function Modal({
       <div
         role="dialog"
         aria-modal="true"
-        className={`relative z-10 flex max-h-[85vh] w-full flex-col rounded-[10px] border border-border bg-bg-elevated shadow-[var(--shadow-modal)] ${SIZE_CLASSES[size]}`}
+        className={`relative z-10 flex max-h-[85vh] w-full flex-col rounded-[10px] border border-border bg-bg-elevated shadow-(--shadow-modal) ${SIZE_CLASSES[size]}`}
       >
         <div className="flex items-center justify-between gap-2.5 border-b border-border px-3.5 py-2.5">
           <div className="flex items-center gap-2 font-semibold">{title}</div>
