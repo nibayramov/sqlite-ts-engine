@@ -169,7 +169,7 @@ export const CellInspectorModal = memo(function CellInspectorModal({
                   <img
                     src={blobImageUrl}
                     alt={`${inspected.column} preview`}
-                    className="mx-auto max-h-[200px] max-w-full rounded object-contain"
+                    className="mx-auto max-h-50 max-w-full rounded object-contain"
                   />
                 </div>
               )}
@@ -337,11 +337,11 @@ export const CellInspectorModal = memo(function CellInspectorModal({
               <img
                 src={blobImageUrl}
                 alt={`${inspected.column} preview`}
-                className="mx-auto max-h-[200px] max-w-full rounded object-contain"
+                className="mx-auto max-h-50 max-w-full rounded object-contain"
               />
             </div>
           )}
-          <pre className="m-0 overflow-auto whitespace-pre-wrap break-words p-3.5 font-mono text-xs leading-relaxed">
+          <pre className="m-0 overflow-auto whitespace-pre-wrap wrap-break-word p-3.5 font-mono text-xs leading-relaxed">
             {readOnlyDisplay}
           </pre>
           <div className="flex justify-end gap-2 pt-1">
@@ -361,7 +361,7 @@ export const CellInspectorModal = memo(function CellInspectorModal({
           </div>
         </div>
       ) : (
-        <pre className="m-0 overflow-auto whitespace-pre-wrap break-words p-3.5 font-mono text-xs leading-relaxed">
+        <pre className="m-0 overflow-auto whitespace-pre-wrap wrap-break-word p-3.5 font-mono text-xs leading-relaxed">
           {readOnlyDisplay}
         </pre>
       )}
