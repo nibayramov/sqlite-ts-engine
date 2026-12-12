@@ -78,10 +78,7 @@ export function toJsFunctionArg(
   return val;
 }
 
-export function fromJsFunctionResult(
-  res: unknown,
-  safeIntegers: boolean,
-): CellValue {
+function fromJsFunctionResult(res: unknown, safeIntegers: boolean): CellValue {
   if (res === null || res === undefined) return null;
   if (typeof res === 'string') return res;
   if (typeof res === 'boolean') return res ? 1 : 0;

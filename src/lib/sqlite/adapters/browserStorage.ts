@@ -75,13 +75,9 @@ function defaultOpfsRoot(): Promise<OpfsDirectoryHandleLike> {
   return nav.storage.getDirectory();
 }
 
-/**
- * Browser Origin Private File System (OPFS) adapter for fast binary SQLite persistence
- * on the main thread (uses `createWritable()` + Web Locks across tabs).
- */
-export class OpfsStorageAdapter implements SqliteStorageAdapter {
+abstract class BaseOpfsStorageAdapter implements SqliteStorageAdapter {
   readonly fileName: string;
-  private readonly getRoot: () => Promise<OpfsDirectoryHandleLike>;
+  protected readonly getRoot: () => Promise<OpfsDirectoryHandleLike>;
 
   constructor(
     fileName: string,
@@ -91,28 +87,8 @@ export class OpfsStorageAdapter implements SqliteStorageAdapter {
     this.getRoot = getRoot ?? defaultOpfsRoot;
   }
 
-  async load(): Promise<Uint8Array | null> {
-    const root = await this.getRoot();
-    try {
-      const handle = await root.getFileHandle(this.fileName, { create: false });
-      const file = await handle.getFile();
-      const buf = await file.arrayBuffer();
-      return buf.byteLength > 0 ? new Uint8Array(buf) : null;
-    } catch (err) {
-      if (isNotFoundError(err)) return null;
-      throw err;
-    }
-  }
-
-  async save(bytes: Uint8Array): Promise<void> {
-    const root = await this.getRoot();
-    const handle = await root.getFileHandle(this.fileName, { create: true });
-    const writable = await handle.createWritable();
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    await writable.write(copy);
-    await writable.close();
-  }
+  abstract load(): Promise<Uint8Array | null>;
+  abstract save(bytes: Uint8Array): Promise<void>;
 
   withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withWebLock(`browsersqlite:opfs:${this.fileName}`, fn);
@@ -140,21 +116,39 @@ export class OpfsStorageAdapter implements SqliteStorageAdapter {
 }
 
 /**
+ * Browser Origin Private File System (OPFS) adapter for fast binary SQLite persistence
+ * on the main thread (uses `createWritable()` + Web Locks across tabs).
+ */
+export class OpfsStorageAdapter extends BaseOpfsStorageAdapter {
+  async load(): Promise<Uint8Array | null> {
+    const root = await this.getRoot();
+    try {
+      const handle = await root.getFileHandle(this.fileName, { create: false });
+      const file = await handle.getFile();
+      const buf = await file.arrayBuffer();
+      return buf.byteLength > 0 ? new Uint8Array(buf) : null;
+    } catch (err) {
+      if (isNotFoundError(err)) return null;
+      throw err;
+    }
+  }
+
+  async save(bytes: Uint8Array): Promise<void> {
+    const root = await this.getRoot();
+    const handle = await root.getFileHandle(this.fileName, { create: true });
+    const writable = await handle.createWritable();
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    await writable.write(copy);
+    await writable.close();
+  }
+}
+
+/**
  * High-performance browser Web Worker OPFS adapter backed by `FileSystemSyncAccessHandle`.
  * Supports true random-access 4 KB page-level writes (`savePages`) with sub-millisecond flushes.
  */
-export class OpfsSyncStorageAdapter implements SqliteStorageAdapter {
-  readonly fileName: string;
-  private readonly getRoot: () => Promise<OpfsDirectoryHandleLike>;
-
-  constructor(
-    fileName: string,
-    getRoot?: () => Promise<OpfsDirectoryHandleLike>,
-  ) {
-    this.fileName = fileName;
-    this.getRoot = getRoot ?? defaultOpfsRoot;
-  }
-
+export class OpfsSyncStorageAdapter extends BaseOpfsStorageAdapter {
   private async openSyncHandle(
     create: boolean,
   ): Promise<OpfsSyncAccessHandleLike | null> {
@@ -227,30 +221,6 @@ export class OpfsSyncStorageAdapter implements SqliteStorageAdapter {
       access.flush();
     } finally {
       access.close();
-    }
-  }
-
-  withLock<T>(fn: () => Promise<T>): Promise<T> {
-    return withWebLock(`browsersqlite:opfs:${this.fileName}`, fn);
-  }
-
-  async exists(): Promise<boolean> {
-    const root = await this.getRoot();
-    try {
-      await root.getFileHandle(this.fileName, { create: false });
-      return true;
-    } catch (err) {
-      if (isNotFoundError(err)) return false;
-      throw err;
-    }
-  }
-
-  async remove(): Promise<void> {
-    const root = await this.getRoot();
-    try {
-      await root.removeEntry(this.fileName);
-    } catch (err) {
-      if (!isNotFoundError(err)) throw err;
     }
   }
 }
@@ -378,7 +348,7 @@ export interface BrowserStorageOptions extends IndexedDbStorageOptions {
   opfsRoot?: () => Promise<OpfsDirectoryHandleLike>;
 }
 
-export function isOpfsAvailable(): boolean {
+function isOpfsAvailable(): boolean {
   const nav = globalThis.navigator as
     | { storage?: { getDirectory?: unknown } }
     | undefined;

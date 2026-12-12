@@ -22,9 +22,10 @@ import {
 import { compileTupleExpr } from '../eval/compiler';
 import {
   type AggExprNode,
+  buildColMask,
   collectAggNodes,
   collectExprSources,
-  collectSubqueryCols,
+  collectReferencedColumns,
   defaultColumnLabel,
   evalExpr,
   hasAggregate,
@@ -47,6 +48,28 @@ import { executeAggregatedSelect } from './aggregateExecutor';
 import { readTablePageFast, sortTablePageFast } from './fastPagination';
 import { tryMatchCachedTableIndex } from './secondaryIndex';
 import type { EngineContext, ExternalKeyFilter, ProjectedEntry } from './types';
+
+function siftDownHeap(
+  heap: Int32Array,
+  k: number,
+  startPos: number,
+  cmpIdx: (ia: number, ib: number) => number,
+): void {
+  let pos = startPos;
+  while (true) {
+    const left = (pos << 1) + 1;
+    if (left >= k) break;
+    const right = left + 1;
+    let largest = pos;
+    if (cmpIdx(heap[left], heap[largest]) > 0) largest = left;
+    if (right < k && cmpIdx(heap[right], heap[largest]) > 0) largest = right;
+    if (largest === pos) break;
+    const tmp = heap[pos];
+    heap[pos] = heap[largest];
+    heap[largest] = tmp;
+    pos = largest;
+  }
+}
 
 function serializeRowKey(r: CellValue[]): string {
   return r
@@ -203,7 +226,7 @@ export function executeSelect(
   return executeSelectCore(ctx, stmt, start, false, undefined, outerScope);
 }
 
-export function executeCompoundSelect(
+function executeCompoundSelect(
   ctx: EngineContext,
   stmt: SelectStatement,
   start: number,
@@ -590,78 +613,15 @@ export function executeSelectCore(
                   outerScope,
                 );
                 const neededCols = new Set<number>([sortColIdx]);
-                const collectWhereCols = (e: Expr) => {
-                  switch (e.kind) {
-                    case 'column': {
-                      const ref = resolveColumnRef(e.table, e.name, singleSrc);
-                      if (ref && ref.kind === 'source')
-                        neededCols.add(ref.colIdx);
-                      break;
-                    }
-                    case 'unary':
-                    case 'isNull':
-                    case 'cast':
-                      collectWhereCols(e.expr);
-                      break;
-                    case 'inSubquery':
-                      collectWhereCols(e.expr);
-                      collectSubqueryCols(e.query, singleSrc, (c) =>
-                        neededCols.add(c.colIdx),
-                      );
-                      break;
-                    case 'subquery':
-                    case 'exists':
-                      collectSubqueryCols(e.query, singleSrc, (c) =>
-                        neededCols.add(c.colIdx),
-                      );
-                      break;
-                    case 'binary':
-                      collectWhereCols(e.left);
-                      collectWhereCols(e.right);
-                      if (e.escape) collectWhereCols(e.escape);
-                      break;
-                    case 'between':
-                      collectWhereCols(e.expr);
-                      collectWhereCols(e.low);
-                      collectWhereCols(e.high);
-                      break;
-                    case 'inList':
-                      collectWhereCols(e.expr);
-                      e.list.forEach(collectWhereCols);
-                      break;
-                    case 'rowValue':
-                      e.items.forEach(collectWhereCols);
-                      break;
-                    case 'collate':
-                      collectWhereCols(e.expr);
-                      break;
-                    case 'func':
-                      e.args.forEach(collectWhereCols);
-                      break;
-                    case 'case':
-                      if (e.baseExpr) collectWhereCols(e.baseExpr);
-                      e.whens.forEach((w) => {
-                        collectWhereCols(w.cond);
-                        collectWhereCols(w.then);
-                      });
-                      if (e.elseExpr) collectWhereCols(e.elseExpr);
-                      break;
-                  }
-                };
-                collectWhereCols(stmt.where);
-
-                let filterColMask: Uint8Array | undefined;
-                let filterMaxCol: number | undefined;
-                if (neededCols.size < colInfos.length) {
-                  filterColMask = new Uint8Array(colInfos.length);
-                  filterMaxCol = -1;
-                  for (const c of neededCols) {
-                    if (c >= 0 && c < colInfos.length) {
-                      filterColMask[c] = 1;
-                      if (c > filterMaxCol) filterMaxCol = c;
-                    }
-                  }
-                }
+                collectReferencedColumns(stmt.where, singleSrc, (_, colIdx) =>
+                  neededCols.add(colIdx),
+                );
+                const filterMaskInfo = buildColMask(
+                  neededCols,
+                  colInfos.length,
+                );
+                const filterColMask = filterMaskInfo?.colMask;
+                const filterMaxCol = filterMaskInfo?.maxCol;
 
                 const tmpTuple: RowTuple = [null];
                 const rowidAliasIdx = getRowidAliasIndex(colInfos);
@@ -944,62 +904,11 @@ export function executeSelectCore(
                     single: CompiledSource[],
                   ): Set<number> => {
                     const set = new Set<number>();
-                    const walk = (e: Expr) => {
-                      switch (e.kind) {
-                        case 'column': {
-                          const ref = resolveColumnRef(e.table, e.name, single);
-                          if (ref?.kind === 'source') set.add(ref.colIdx);
-                          break;
-                        }
-                        case 'unary':
-                        case 'isNull':
-                        case 'cast':
-                        case 'collate':
-                          walk(e.expr);
-                          break;
-                        case 'binary':
-                          walk(e.left);
-                          walk(e.right);
-                          if (e.escape) walk(e.escape);
-                          break;
-                        case 'between':
-                          walk(e.expr);
-                          walk(e.low);
-                          walk(e.high);
-                          break;
-                        case 'inList':
-                          walk(e.expr);
-                          for (const it of e.list) walk(it);
-                          break;
-                        case 'rowValue':
-                          for (const it of e.items) walk(it);
-                          break;
-                        case 'func':
-                          for (const a of e.args) walk(a);
-                          break;
-                        case 'case':
-                          if (e.baseExpr) walk(e.baseExpr);
-                          for (const w of e.whens) {
-                            walk(w.cond);
-                            walk(w.then);
-                          }
-                          if (e.elseExpr) walk(e.elseExpr);
-                          break;
-                        case 'inSubquery':
-                          walk(e.expr);
-                          collectSubqueryCols(e.query, single, (c) =>
-                            set.add(c.colIdx),
-                          );
-                          break;
-                        case 'subquery':
-                        case 'exists':
-                          collectSubqueryCols(e.query, single, (c) =>
-                            set.add(c.colIdx),
-                          );
-                          break;
-                      }
-                    };
-                    for (const e of exprs) walk(e);
+                    for (const e of exprs) {
+                      collectReferencedColumns(e, single, (_, colIdx) =>
+                        set.add(colIdx),
+                      );
+                    }
                     return set;
                   };
 
@@ -1050,21 +959,9 @@ export function executeSelectCore(
                   } else {
                     const neededB = collectColsForSingle(whereB, singleB);
                     neededB.add(colB);
-                    let bMask: Uint8Array | undefined;
-                    let bMaxCol: number | undefined;
-                    if (
-                      colInfosB.length > 0 &&
-                      neededB.size < colInfosB.length
-                    ) {
-                      bMask = new Uint8Array(colInfosB.length);
-                      bMaxCol = -1;
-                      for (const c of neededB) {
-                        if (c >= 0 && c < colInfosB.length) {
-                          bMask[c] = 1;
-                          if (c > bMaxCol) bMaxCol = c;
-                        }
-                      }
-                    }
+                    const bMaskInfo = buildColMask(neededB, colInfosB.length);
+                    const bMask = bMaskInfo?.colMask;
+                    const bMaxCol = bMaskInfo?.maxCol;
                     // Extract literal equality filter on B for raw-byte pre-filtering
                     let bFilterCol = -1;
                     let bFilterSet: Set<CellValue> | undefined;
@@ -1169,21 +1066,12 @@ export function executeSelectCore(
                   const scanNeededA = collectColsForSingle(whereA, singleA);
                   scanNeededA.add(colA);
                   scanNeededA.add(sortColIdx);
-                  let scanMaskA: Uint8Array | undefined;
-                  let scanMaxColA: number | undefined;
-                  if (
-                    colInfosA.length > 0 &&
-                    scanNeededA.size < colInfosA.length
-                  ) {
-                    scanMaskA = new Uint8Array(colInfosA.length);
-                    scanMaxColA = -1;
-                    for (const c of scanNeededA) {
-                      if (c >= 0 && c < colInfosA.length) {
-                        scanMaskA[c] = 1;
-                        if (c > scanMaxColA) scanMaxColA = c;
-                      }
-                    }
-                  }
+                  const scanMaskInfoA = buildColMask(
+                    scanNeededA,
+                    colInfosA.length,
+                  );
+                  const scanMaskA = scanMaskInfoA?.colMask;
+                  const scanMaxColA = scanMaskInfoA?.maxCol;
 
                   const heap = new TopKRowidHeap(
                     offset + limit,
@@ -1251,21 +1139,12 @@ export function executeSelectCore(
                     expItems.map((it) => it.expr),
                     singleA,
                   );
-                  let projMaskA: Uint8Array | undefined;
-                  let projMaxColA: number | undefined;
-                  if (
-                    colInfosA.length > 0 &&
-                    projNeededA.size < colInfosA.length
-                  ) {
-                    projMaskA = new Uint8Array(colInfosA.length);
-                    projMaxColA = -1;
-                    for (const c of projNeededA) {
-                      if (c >= 0 && c < colInfosA.length) {
-                        projMaskA[c] = 1;
-                        if (c > projMaxColA) projMaxColA = c;
-                      }
-                    }
-                  }
+                  const projMaskInfoA = buildColMask(
+                    projNeededA,
+                    colInfosA.length,
+                  );
+                  const projMaskA = projMaskInfoA?.colMask;
+                  const projMaxColA = projMaskInfoA?.maxCol;
                   const fetchedRows = findRowsByRowids(
                     ctx.rawBytes,
                     ctx.header,
@@ -2148,23 +2027,8 @@ export function executeSelectCore(
                   return ia - ib;
                 };
 
-          const siftDown = (startPos: number) => {
-            let pos = startPos;
-            while (true) {
-              const left = (pos << 1) + 1;
-              if (left >= k) break;
-              const right = left + 1;
-              let largest = pos;
-              if (cmpIdx(heap[left], heap[largest]) > 0) largest = left;
-              if (right < k && cmpIdx(heap[right], heap[largest]) > 0)
-                largest = right;
-              if (largest === pos) break;
-              const tmp = heap[pos];
-              heap[pos] = heap[largest];
-              heap[largest] = tmp;
-              pos = largest;
-            }
-          };
+          const siftDown = (startPos: number) =>
+            siftDownHeap(heap, k, startPos, cmpIdx);
           for (let i = (k >>> 1) - 1; i >= 0; i--) siftDown(i);
 
           let rootVal0 = getVal0(heap[0]);
@@ -2315,23 +2179,8 @@ export function executeSelectCore(
                 return ia - ib;
               };
 
-        const siftDown = (startPos: number) => {
-          let pos = startPos;
-          while (true) {
-            const left = (pos << 1) + 1;
-            if (left >= k) break;
-            const right = left + 1;
-            let largest = pos;
-            if (cmpIdx(heap[left], heap[largest]) > 0) largest = left;
-            if (right < k && cmpIdx(heap[right], heap[largest]) > 0)
-              largest = right;
-            if (largest === pos) break;
-            const tmp = heap[pos];
-            heap[pos] = heap[largest];
-            heap[largest] = tmp;
-            pos = largest;
-          }
-        };
+        const siftDown = (startPos: number) =>
+          siftDownHeap(heap, k, startPos, cmpIdx);
         for (let i = (k >>> 1) - 1; i >= 0; i--) siftDown(i);
 
         let rootVal0 = getVal0(heap[0]);

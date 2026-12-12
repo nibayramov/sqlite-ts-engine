@@ -55,7 +55,7 @@ function tableHasTriggers(ctx: EngineContext, tblKey: string): boolean {
   return false;
 }
 
-export function fireTriggers(
+function fireTriggers(
   ctx: EngineContext,
   timing: 'BEFORE' | 'AFTER',
   event: 'INSERT' | 'UPDATE' | 'DELETE',
@@ -113,7 +113,7 @@ export function fireTriggers(
   }
 }
 
-export function evalReturning(
+function evalReturning(
   returning: SelectItem[],
   cols: ColumnInfo[],
   affectedRows: CellValue[][],

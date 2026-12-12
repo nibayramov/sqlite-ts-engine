@@ -138,13 +138,3 @@ export function encodeVarint(value: number): Uint8Array {
   bytes.reverse();
   return new Uint8Array(bytes);
 }
-
-export function writeSignedIntBE(val: bigint, byteLen: number): Uint8Array {
-  const out = new Uint8Array(byteLen);
-  let v = val;
-  for (let i = byteLen - 1; i >= 0; i--) {
-    out[i] = Number(v & 0xffn);
-    v >>= 8n;
-  }
-  return out;
-}

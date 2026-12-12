@@ -255,21 +255,15 @@ export function openFileDatabaseSync(
 }
 
 /**
- * Synchronously persist a Database to disk via atomic temp-file + rename.
+ * Synchronously write bytes to disk via atomic temp-file + rename.
  */
-export function saveFileDatabaseSync(
-  db: Database,
-  filePath: string,
-  forceFullRebuild = false,
-): Uint8Array {
-  const bytes = db.exportBytes(forceFullRebuild);
+export function writeFileAtomicSync(filePath: string, bytes: Uint8Array): void {
   const dir = dirname(filePath);
   mkdirSync(dir, { recursive: true });
   const tmpPath = makeTempPath(filePath);
   try {
     writeFileSync(tmpPath, bytes);
     renameSync(tmpPath, filePath);
-    return bytes;
   } catch (err) {
     try {
       unlinkSync(tmpPath);
@@ -278,4 +272,17 @@ export function saveFileDatabaseSync(
     }
     throw err;
   }
+}
+
+/**
+ * Synchronously persist a Database to disk via atomic temp-file + rename.
+ */
+export function saveFileDatabaseSync(
+  db: Database,
+  filePath: string,
+  forceFullRebuild = false,
+): Uint8Array {
+  const bytes = db.exportBytes(forceFullRebuild);
+  writeFileAtomicSync(filePath, bytes);
+  return bytes;
 }

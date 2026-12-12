@@ -19,13 +19,13 @@ import type {
   SortedColumnSlice,
 } from './types';
 
-export interface SecondaryIndexDef {
+interface SecondaryIndexDef {
   name: string;
   colIndices: number[];
   dirs: (1 | -1)[];
 }
 
-export function parseTableSecondaryIndexDefs(
+function parseTableSecondaryIndexDefs(
   ctx: EngineContext,
   tableName: string,
   cols: ColumnInfo[],
@@ -228,7 +228,7 @@ export function getOrBuildSingleColIndex(
   return entry;
 }
 
-export function getOrBuildCompositeIndex(
+function getOrBuildCompositeIndex(
   ctx: EngineContext,
   tableName: string,
   eqColIdx: number,
@@ -324,7 +324,7 @@ function buildPrefixGroups(
   return groups;
 }
 
-export function findNumericRangeBounds(
+function findNumericRangeBounds(
   keys: Float64Array,
   minVal: number | null,
   minInc: boolean,
@@ -458,29 +458,25 @@ export interface CachedIndexMatch {
   coveredAll: boolean;
 }
 
-export function tryMatchCachedTableIndex(
-  ctx: EngineContext,
-  tableName: string,
-  cachedData: TableData,
-  cols: ColumnInfo[],
+export interface ColumnRangeBounds {
+  minVal: CellValue | null;
+  minInc: boolean;
+  maxVal: CellValue | null;
+  maxInc: boolean;
+  exprIndices: number[];
+}
+
+export function extractColumnRangeBounds(
   exprs: Expr[],
   singleSrc: CompiledSource[],
   execSubquery: SubqueryExecutor,
-  preferredOrderColIdx = -1,
-): CachedIndexMatch | null {
-  if (exprs.length === 0) return null;
-
+  includeEquality = false,
+): {
+  eqMap: Map<number, { val: CellValue; exprIdx: number }>;
+  rangeMap: Map<number, ColumnRangeBounds>;
+} {
   const eqMap = new Map<number, { val: CellValue; exprIdx: number }>();
-  const rangeMap = new Map<
-    number,
-    {
-      minVal: CellValue | null;
-      minInc: boolean;
-      maxVal: CellValue | null;
-      maxInc: boolean;
-      exprIndices: number[];
-    }
-  >();
+  const rangeMap = new Map<number, ColumnRangeBounds>();
 
   const updateBound = (
     colIdx: number,
@@ -525,7 +521,7 @@ export function tryMatchCachedTableIndex(
 
   for (let i = 0; i < exprs.length; i++) {
     const e = exprs[i];
-    if (e.kind === 'binary' && e.op === '=') {
+    if (includeEquality && e.kind === 'binary' && e.op === '=') {
       if (e.left.kind === 'column' && isConstantExpr(e.right)) {
         const ref = resolveColumnRef(e.left.table, e.left.name, singleSrc);
         if (ref && ref.kind === 'source') {
@@ -592,6 +588,28 @@ export function tryMatchCachedTableIndex(
       }
     }
   }
+
+  return { eqMap, rangeMap };
+}
+
+export function tryMatchCachedTableIndex(
+  ctx: EngineContext,
+  tableName: string,
+  cachedData: TableData,
+  cols: ColumnInfo[],
+  exprs: Expr[],
+  singleSrc: CompiledSource[],
+  execSubquery: SubqueryExecutor,
+  preferredOrderColIdx = -1,
+): CachedIndexMatch | null {
+  if (exprs.length === 0) return null;
+
+  const { eqMap, rangeMap } = extractColumnRangeBounds(
+    exprs,
+    singleSrc,
+    execSubquery,
+    true,
+  );
 
   // 1. Try composite equality + range index (e.g. WHERE cat = 'alpha' AND score BETWEEN 100 AND 300)
   if (eqMap.size > 0 && rangeMap.size > 0) {

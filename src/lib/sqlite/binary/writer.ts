@@ -154,8 +154,9 @@ function finalizeLeafPageHeader(
   cellCount: number,
   cellContentStart: number,
   headerOffset: number,
+  pageType = 0x0d,
 ): void {
-  page[headerOffset] = 0x0d; // Table leaf page
+  page[headerOffset] = pageType;
   page[headerOffset + 1] = 0;
   page[headerOffset + 2] = 0;
   page[headerOffset + 3] = (cellCount >>> 8) & 0xff;
@@ -171,6 +172,7 @@ function flushScratchLeafPage(
   curBase: number,
   cellCount: number,
   scratchPos: number,
+  pageType = 0x0d,
 ): void {
   const contentStart = USABLE_SIZE - scratchPos;
   buf.set(LEAF_PAGE_SCRATCH.subarray(0, scratchPos), curBase + contentStart);
@@ -181,33 +183,7 @@ function flushScratchLeafPage(
     buf[ptrPos + 1] = off & 0xff;
     ptrPos += 2;
   }
-  finalizeLeafPageHeader(buf, cellCount, contentStart, curBase);
-}
-
-function flushScratchIndexLeafPage(
-  buf: Uint8Array,
-  curBase: number,
-  cellCount: number,
-  scratchPos: number,
-): void {
-  const contentStart = USABLE_SIZE - scratchPos;
-  buf.set(LEAF_PAGE_SCRATCH.subarray(0, scratchPos), curBase + contentStart);
-  let ptrPos = curBase + 8;
-  for (let i = 0; i < cellCount; i++) {
-    const off = contentStart + LEAF_PTR_SCRATCH[i];
-    buf[ptrPos] = (off >>> 8) & 0xff;
-    buf[ptrPos + 1] = off & 0xff;
-    ptrPos += 2;
-  }
-  buf[curBase] = 0x0a;
-  buf[curBase + 1] = 0;
-  buf[curBase + 2] = 0;
-  buf[curBase + 3] = (cellCount >>> 8) & 0xff;
-  buf[curBase + 4] = cellCount & 0xff;
-  const startVal = contentStart === 65536 ? 0 : contentStart;
-  buf[curBase + 5] = (startVal >>> 8) & 0xff;
-  buf[curBase + 6] = startVal & 0xff;
-  buf[curBase + 7] = 0;
+  finalizeLeafPageHeader(buf, cellCount, contentStart, curBase, pageType);
 }
 
 function findTableLeafPageForRowid(
@@ -503,21 +479,6 @@ export function tryPatchDatabaseInPlaceDetailed(
   writes[allPatchedPages.length] = { offset: 0, bytes: out.slice(0, 100) };
 
   return { bytes: out, writes };
-}
-
-export function tryPatchDatabaseInPlace(
-  sourceBytes: Uint8Array,
-  tablePatches: TablePatchSpec[],
-  userVersion?: number,
-  applicationId?: number,
-): Uint8Array | null {
-  const res = tryPatchDatabaseInPlaceDetailed(
-    sourceBytes,
-    tablePatches,
-    userVersion,
-    applicationId,
-  );
-  return res ? res.bytes : null;
 }
 
 function patchOverflowChainDelta(
@@ -954,119 +915,6 @@ class PageAllocator {
   }
 
   /**
-   * Builds a single- or multi-page Index B-Tree (0x0a leaf + 0x02 interior pages).
-   */
-  buildIndexBTree(
-    cells: Uint8Array[],
-    minPage: number,
-    hasOverflow: boolean,
-  ): CachedBTreeLayout {
-    const maxLeafPayload = USABLE_SIZE - 8;
-    let totalLeafBytes = 0;
-    for (let i = 0; i < cells.length; i++)
-      totalLeafBytes += cells[i].byteLength + 2;
-
-    if (totalLeafBytes <= maxLeafPayload) {
-      const alloc = this.allocate();
-      writeIndexLeafPage(alloc.page, cells);
-      return {
-        rootPage: alloc.pageNum,
-        minPage,
-        maxPage: this.pageCount,
-        hasOverflow,
-        interiorPages: [],
-      };
-    }
-
-    const childPages: number[] = [];
-    let separators: Uint8Array[] = [];
-    let currentCells: Uint8Array[] = [];
-    let currentUsed = 0;
-
-    for (let i = 0; i < cells.length; i++) {
-      const c = cells[i];
-      const needed = c.byteLength + 2;
-      if (currentCells.length > 0 && currentUsed + needed > maxLeafPayload) {
-        if (i === cells.length - 1 && currentCells.length > 1) {
-          const promoted = currentCells.pop();
-          const alloc = this.allocate();
-          writeIndexLeafPage(alloc.page, currentCells);
-          childPages.push(alloc.pageNum);
-          if (promoted) separators.push(promoted);
-          currentCells = [c];
-          currentUsed = needed;
-        } else {
-          const alloc = this.allocate();
-          writeIndexLeafPage(alloc.page, currentCells);
-          childPages.push(alloc.pageNum);
-          separators.push(c);
-          currentCells = [];
-          currentUsed = 0;
-        }
-      } else {
-        currentCells.push(c);
-        currentUsed += needed;
-      }
-    }
-
-    const lastLeaf = this.allocate();
-    writeIndexLeafPage(lastLeaf.page, currentCells);
-    childPages.push(lastLeaf.pageNum);
-
-    const interiorPages: number[] = [];
-    let levelChildren = childPages;
-    const maxInteriorPayload = USABLE_SIZE - 12;
-
-    while (levelChildren.length > 1) {
-      const nextChildren: number[] = [];
-      const nextSeparators: Uint8Array[] = [];
-      let curCells: Uint8Array[] = [];
-      let curUsed = 0;
-
-      for (let i = 0; i < separators.length; i++) {
-        const sep = separators[i];
-        const intCell = new Uint8Array(4 + sep.byteLength);
-        writeUint32BE(intCell, 0, levelChildren[i]);
-        intCell.set(sep, 4);
-        const needed = intCell.byteLength + 2;
-
-        if (curCells.length > 0 && curUsed + needed > maxInteriorPayload) {
-          const alloc = this.allocate();
-          writeIndexInteriorPage(alloc.page, curCells, levelChildren[i]);
-          interiorPages.push(alloc.pageNum);
-          nextChildren.push(alloc.pageNum);
-          nextSeparators.push(sep);
-          curCells = [];
-          curUsed = 0;
-        } else {
-          curCells.push(intCell);
-          curUsed += needed;
-        }
-      }
-
-      const lastInt = this.allocate();
-      writeIndexInteriorPage(
-        lastInt.page,
-        curCells,
-        levelChildren[levelChildren.length - 1],
-      );
-      interiorPages.push(lastInt.pageNum);
-      nextChildren.push(lastInt.pageNum);
-
-      levelChildren = nextChildren;
-      separators = nextSeparators;
-    }
-
-    return {
-      rootPage: levelChildren[0],
-      minPage,
-      maxPage: this.pageCount,
-      hasOverflow,
-      interiorPages,
-    };
-  }
-
-  /**
    * Streaming zero-alloc Index B-Tree builder (0x0a leaf + 0x02 interior pages).
    * Encodes index cells directly into LEAF_PAGE_SCRATCH, only allocating small Uint8Arrays
    * for the ~1 separator cell promoted per 4 KB leaf page.
@@ -1083,7 +931,7 @@ class PageAllocator {
     const minPage = this.pageCount + 1;
     if (rowCount === 0) {
       const alloc = this.allocate();
-      writeIndexLeafPage(alloc.page, []);
+      finalizeLeafPageHeader(alloc.page, 0, USABLE_SIZE, 0, 0x0a);
       return {
         rootPage: alloc.pageNum,
         minPage: alloc.pageNum,
@@ -1138,11 +986,12 @@ class PageAllocator {
         if (i === rowCount - 1 && cellCount > 1) {
           const prevOff = LEAF_PTR_SCRATCH[cellCount - 1];
           const promoted = LEAF_PAGE_SCRATCH.slice(prevOff, scratchPos);
-          flushScratchIndexLeafPage(
+          flushScratchLeafPage(
             this.buffer,
             curBase,
             cellCount - 1,
             prevOff,
+            0x0a,
           );
           childPages.push(curPageNum);
           separators.push(promoted);
@@ -1159,11 +1008,12 @@ class PageAllocator {
             scratchPos,
             scratchPos + cellLen,
           );
-          flushScratchIndexLeafPage(
+          flushScratchLeafPage(
             this.buffer,
             curBase,
             cellCount,
             scratchPos,
+            0x0a,
           );
           childPages.push(curPageNum);
           separators.push(promoted);
@@ -1180,7 +1030,7 @@ class PageAllocator {
       }
     }
 
-    flushScratchIndexLeafPage(this.buffer, curBase, cellCount, scratchPos);
+    flushScratchLeafPage(this.buffer, curBase, cellCount, scratchPos, 0x0a);
     childPages.push(curPageNum);
 
     if (childPages.length === 1) {
@@ -1595,32 +1445,6 @@ function writeLeafPage(
   }
 }
 
-function writeIndexLeafPage(
-  page: Uint8Array,
-  cellBytesList: Uint8Array[],
-): void {
-  let cellContentStart = USABLE_SIZE;
-  const ptrBase = 8;
-
-  for (let i = 0; i < cellBytesList.length; i++) {
-    const cellBytes = cellBytesList[i];
-    cellContentStart -= cellBytes.byteLength;
-    page.set(cellBytes, cellContentStart);
-    page[ptrBase + i * 2] = (cellContentStart >>> 8) & 0xff;
-    page[ptrBase + i * 2 + 1] = cellContentStart & 0xff;
-  }
-
-  page[0] = 0x0a;
-  page[1] = 0;
-  page[2] = 0;
-  page[3] = (cellBytesList.length >>> 8) & 0xff;
-  page[4] = cellBytesList.length & 0xff;
-  const startVal = cellContentStart === 65536 ? 0 : cellContentStart;
-  page[5] = (startVal >>> 8) & 0xff;
-  page[6] = startVal & 0xff;
-  page[7] = 0;
-}
-
 function writeIndexInteriorPage(
   page: Uint8Array,
   cellBytesList: Uint8Array[],
@@ -1774,7 +1598,7 @@ export function findAutoIndexColumnGroups(
  * Extracts indexed column specs from a user `CREATE [UNIQUE] INDEX ... ON tbl (col1 [ASC|DESC], ...)` statement.
  * Returns null for unsupported partial/expression indexes so we never emit an inconsistent B-tree.
  */
-export function parseUserIndexColumns(
+function parseUserIndexColumns(
   indexSql: string,
   columns: ColumnInfo[],
 ): AutoIndexColSpec[] | null {

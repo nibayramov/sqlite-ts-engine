@@ -18,7 +18,7 @@ import { SqlParser } from '../sql/parser';
 import { tokenize } from '../sql/tokenizer';
 import type { EngineContext } from './types';
 
-export function registerCreatedTable(
+function registerCreatedTable(
   ctx: EngineContext,
   name: string,
   sql: string,
@@ -123,7 +123,7 @@ export function dropTable(ctx: EngineContext, tableName: string): void {
   ctx.markSchemaDirty();
 }
 
-export function validateSelectSql(selectSql: string): string {
+function validateSelectSql(selectSql: string): string {
   const cleaned = selectSql.trim().replace(/;+\s*$/, '');
   if (!cleaned) {
     throw new Error('View SQL query cannot be empty.');
@@ -205,7 +205,7 @@ export function dropView(ctx: EngineContext, viewName: string): void {
   ctx.markSchemaDirty();
 }
 
-export function rebuildTableSql(master: MasterRow, cols: ColumnInfo[]): void {
+function rebuildTableSql(master: MasterRow, cols: ColumnInfo[]): void {
   const colDefs = cols.map((c) => {
     const parts: string[] = [quoteIdent(c.name), c.type || 'TEXT'];
     if (c.pk) parts.push('PRIMARY KEY');

@@ -1,6 +1,6 @@
 import type { CellValue } from '../core/types';
 
-export function evalSqliteDateBase(
+function evalSqliteDateBase(
   val: CellValue,
   modifiers: CellValue[] = [],
 ): Date | null {

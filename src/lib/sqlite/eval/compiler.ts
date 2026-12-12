@@ -49,7 +49,7 @@ function asciiCaseFoldLength(s: string, isUpper: boolean): number {
   return len;
 }
 
-export function compileRowArithNode(
+function compileRowArithNode(
   expr: Expr,
   srcIdx: number,
   sources: CompiledSource[],

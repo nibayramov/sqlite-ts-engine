@@ -1,12 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileAtomicSync } from './adapters/nodeFile';
 import { registerSyncFileHooks } from './engine/database';
 
 registerSyncFileHooks({
@@ -18,20 +11,7 @@ registerSyncFileHooks({
     return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   },
   writeFileSync(path: string, bytes: Uint8Array): void {
-    const dir = dirname(path);
-    mkdirSync(dir, { recursive: true });
-    const tmpPath = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-    try {
-      writeFileSync(tmpPath, bytes);
-      renameSync(tmpPath, path);
-    } catch (err) {
-      try {
-        unlinkSync(tmpPath);
-      } catch {
-        // ignore cleanup error
-      }
-      throw err;
-    }
+    writeFileAtomicSync(path, bytes);
   },
 });
 

@@ -29,6 +29,73 @@ export interface FastPageResult {
   totalRows: number;
 }
 
+function cellMatchesQuery(
+  val: CellValue,
+  queryLower: string,
+  canMatchNumber: boolean,
+): boolean {
+  if (val === null) return false;
+  if (typeof val === 'number')
+    return canMatchNumber && String(val).includes(queryLower);
+  if (typeof val === 'string') return val.toLowerCase().includes(queryLower);
+  return false;
+}
+
+function preMatchStreamingViewDimensions(
+  plan: NonNullable<ReturnType<typeof getOrBuildStreamingJoinViewPlan>>,
+  queryLower: string,
+  canMatchNumber: boolean,
+  tmpRow: CellValue[],
+): {
+  matchedLeftKeys: Set<CellValue>;
+  matchedPostDimKeys: Set<CellValue>;
+} {
+  const matchedLeftKeys = new Set<CellValue>();
+  const leftFns = plan.leftOnlyItemFns;
+  if (leftFns.length > 0) {
+    const leftLen = leftFns.length;
+    for (const [k, leftTuple] of plan.uniqueLeft) {
+      for (let f = 0; f < leftLen; f++) {
+        if (
+          cellMatchesQuery(
+            leftFns[f](leftTuple, tmpRow),
+            queryLower,
+            canMatchNumber,
+          )
+        ) {
+          matchedLeftKeys.add(k);
+          break;
+        }
+      }
+    }
+  }
+
+  const matchedPostDimKeys = new Set<CellValue>();
+  const postDim = plan.postDim;
+  const postFns = plan.postDimOnlyItemFns;
+  if (postDim && postFns.length > 0) {
+    const postTuple: RowTuple = new Array(plan.totalSources).fill(null);
+    const postLen = postFns.length;
+    for (const [k, postRow] of postDim.uniqueRight) {
+      postTuple[postDim.srcIdx] = postRow;
+      for (let f = 0; f < postLen; f++) {
+        if (
+          cellMatchesQuery(
+            postFns[f](postTuple, tmpRow),
+            queryLower,
+            canMatchNumber,
+          )
+        ) {
+          matchedPostDimKeys.add(k);
+          break;
+        }
+      }
+    }
+  }
+
+  return { matchedLeftKeys, matchedPostDimKeys };
+}
+
 function tryReadGroupedLeftJoinViewPage(
   ctx: EngineContext,
   sql: string,
@@ -385,47 +452,10 @@ export function searchTablePageFast(
     const plan = getOrBuildStreamingJoinViewPlan(ctx, master.name, master.sql);
     if (!plan) return null;
 
-    const cellMatches = (val: CellValue): boolean => {
-      if (val === null) return false;
-      if (typeof val === 'number')
-        return canMatchNumber && String(val).includes(queryLower);
-      if (typeof val === 'string')
-        return val.toLowerCase().includes(queryLower);
-      return false;
-    };
-
     const tmpRow: CellValue[] = [];
-
-    const matchedLeftKeys = new Set<CellValue>();
-    const leftFns = plan.leftOnlyItemFns;
-    if (leftFns.length > 0) {
-      const leftLen = leftFns.length;
-      for (const [k, leftTuple] of plan.uniqueLeft) {
-        for (let f = 0; f < leftLen; f++) {
-          if (cellMatches(leftFns[f](leftTuple, tmpRow))) {
-            matchedLeftKeys.add(k);
-            break;
-          }
-        }
-      }
-    }
-
-    const matchedPostDimKeys = new Set<CellValue>();
     const postDim = plan.postDim;
-    const postFns = plan.postDimOnlyItemFns;
-    if (postDim && postFns.length > 0) {
-      const postTuple: RowTuple = new Array(plan.totalSources).fill(null);
-      const postLen = postFns.length;
-      for (const [k, postRow] of postDim.uniqueRight) {
-        postTuple[postDim.srcIdx] = postRow;
-        for (let f = 0; f < postLen; f++) {
-          if (cellMatches(postFns[f](postTuple, tmpRow))) {
-            matchedPostDimKeys.add(k);
-            break;
-          }
-        }
-      }
-    }
+    const { matchedLeftKeys, matchedPostDimKeys } =
+      preMatchStreamingViewDimensions(plan, queryLower, canMatchNumber, tmpRow);
 
     const pageRows: CellValue[][] = [];
     const pageRowIndices: number[] = [];
@@ -497,14 +527,26 @@ export function searchTablePageFast(
           tupleReady = true;
 
           for (let f = 0; f < factOtherLen; f++) {
-            if (cellMatches(factOtherFns[f](curTuple, tmpRow))) {
+            if (
+              cellMatchesQuery(
+                factOtherFns[f](curTuple, tmpRow),
+                queryLower,
+                canMatchNumber,
+              )
+            ) {
               matched = true;
               break;
             }
           }
           if (!matched && canMatchNumber) {
             for (let f = 0; f < factNumericLen; f++) {
-              if (cellMatches(factNumericFns[f](curTuple, tmpRow))) {
+              if (
+                cellMatchesQuery(
+                  factNumericFns[f](curTuple, tmpRow),
+                  queryLower,
+                  canMatchNumber,
+                )
+              ) {
                 matched = true;
                 break;
               }
@@ -614,46 +656,17 @@ export function sortTablePageFast(
     const sortFactCol = plan.itemFactCols[sortColIdx];
     const tmpRow: CellValue[] = [];
 
-    const cellMatches = (val: CellValue): boolean => {
-      if (val === null) return false;
-      if (typeof val === 'number')
-        return canMatchNumber && String(val).includes(queryLower);
-      if (typeof val === 'string')
-        return val.toLowerCase().includes(queryLower);
-      return false;
-    };
-
     let matchedLeftKeys: Set<CellValue> | null = null;
     let matchedPostDimKeys: Set<CellValue> | null = null;
     if (hasSearch) {
-      matchedLeftKeys = new Set<CellValue>();
-      const leftFns = plan.leftOnlyItemFns;
-      if (leftFns.length > 0) {
-        const leftLen = leftFns.length;
-        for (const [lk, leftTuple] of plan.uniqueLeft) {
-          for (let f = 0; f < leftLen; f++) {
-            if (cellMatches(leftFns[f](leftTuple, tmpRow))) {
-              matchedLeftKeys.add(lk);
-              break;
-            }
-          }
-        }
-      }
-      matchedPostDimKeys = new Set<CellValue>();
-      const postFns = plan.postDimOnlyItemFns;
-      if (plan.postDim && postFns.length > 0) {
-        const postTuple: RowTuple = new Array(plan.totalSources).fill(null);
-        const postLen = postFns.length;
-        for (const [pk, postRow] of plan.postDim.uniqueRight) {
-          postTuple[plan.postDim.srcIdx] = postRow;
-          for (let f = 0; f < postLen; f++) {
-            if (cellMatches(postFns[f](postTuple, tmpRow))) {
-              matchedPostDimKeys.add(pk);
-              break;
-            }
-          }
-        }
-      }
+      const preMatched = preMatchStreamingViewDimensions(
+        plan,
+        queryLower,
+        canMatchNumber,
+        tmpRow,
+      );
+      matchedLeftKeys = preMatched.matchedLeftKeys;
+      matchedPostDimKeys = preMatched.matchedPostDimKeys;
     }
 
     let leftSortMap: Map<CellValue, CellValue> | null = null;
@@ -762,14 +775,26 @@ export function sortTablePageFast(
             if (postDim && postRow) curTuple[postDim.srcIdx] = postRow;
             tupleReady = true;
             for (let f = 0; f < factOtherLen; f++) {
-              if (cellMatches(factOtherFns[f](curTuple, tmpRow))) {
+              if (
+                cellMatchesQuery(
+                  factOtherFns[f](curTuple, tmpRow),
+                  queryLower,
+                  canMatchNumber,
+                )
+              ) {
                 matched = true;
                 break;
               }
             }
             if (!matched && canMatchNumber) {
               for (let f = 0; f < factNumericLen; f++) {
-                if (cellMatches(factNumericFns[f](curTuple, tmpRow))) {
+                if (
+                  cellMatchesQuery(
+                    factNumericFns[f](curTuple, tmpRow),
+                    queryLower,
+                    canMatchNumber,
+                  )
+                ) {
                   matched = true;
                   break;
                 }

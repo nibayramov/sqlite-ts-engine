@@ -26,6 +26,81 @@ function readIndexOverflowPayload(
   );
 }
 
+function readIndexCellKey(
+  bytes: Uint8Array,
+  view: DataView,
+  header: SqliteHeader,
+  maxLocalIndex: number,
+  payloadStart: number,
+  payloadSize: number,
+): CellValue {
+  const encoding = header.textEncoding;
+  if (payloadSize <= maxLocalIndex) {
+    const headerSize = readVarintFast(bytes, payloadStart);
+    const hdrPos = payloadStart + lastVarintLen;
+    const st0 = readVarintFast(bytes, hdrPos);
+    return decodeSingleField(
+      bytes,
+      view,
+      st0,
+      payloadStart + headerSize,
+      encoding,
+    );
+  }
+  const full = readIndexOverflowPayload(
+    bytes,
+    view,
+    header,
+    payloadStart,
+    payloadSize,
+  );
+  const fullView = new DataView(full.buffer, full.byteOffset, full.byteLength);
+  const headerSize = readVarintFast(full, 0);
+  const st0 = readVarintFast(full, lastVarintLen);
+  return decodeSingleField(full, fullView, st0, headerSize, encoding);
+}
+
+function readIndexCellRowid(
+  bytes: Uint8Array,
+  view: DataView,
+  header: SqliteHeader,
+  maxLocalIndex: number,
+  payloadStart: number,
+  payloadSize: number,
+): number | null {
+  const encoding = header.textEncoding;
+  if (payloadSize <= maxLocalIndex) {
+    const headerSize = readVarintFast(bytes, payloadStart);
+    let hdrPos = payloadStart + lastVarintLen;
+    const headerEnd = payloadStart + headerSize;
+    let lastSt = 0;
+    while (hdrPos < headerEnd) {
+      lastSt = readVarintFast(bytes, hdrPos);
+      hdrPos += lastVarintLen;
+    }
+    const lastLen = serialTypeByteLen(lastSt);
+    const rowidVal = decodeSingleField(
+      bytes,
+      view,
+      lastSt,
+      payloadStart + payloadSize - lastLen,
+      encoding,
+    );
+    return typeof rowidVal === 'number' ? rowidVal : null;
+  }
+  const full = readIndexOverflowPayload(
+    bytes,
+    view,
+    header,
+    payloadStart,
+    payloadSize,
+  );
+  const fullView = new DataView(full.buffer, full.byteOffset, full.byteLength);
+  const vals = decodeRecordAt(full, fullView, 0, encoding);
+  const last = vals[vals.length - 1];
+  return typeof last === 'number' ? last : null;
+}
+
 /**
  * O(log N + M) Secondary Index B-Tree lookup (interior 0x02 / leaf 0x0a pages):
  * Finds all table rowids whose leading indexed column equals `targetKey`.
@@ -43,83 +118,16 @@ export function findRowidsByIndexKey(
 
   const pageSize = header.pageSize;
   const byteLen = bytes.byteLength;
-  const encoding = header.textEncoding;
   const maxLocalIndex =
     Math.floor(((header.usablePageSize - 12) * 64) / 255) - 23;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const outRowids: number[] = [];
   const visited = new Set<number>();
   let aborted = false;
-
-  function readCellKey(payloadStart: number, payloadSize: number): CellValue {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      const hdrPos = payloadStart + lastVarintLen;
-      const st0 = readVarintFast(bytes, hdrPos);
-      return decodeSingleField(
-        bytes,
-        view,
-        st0,
-        payloadStart + headerSize,
-        encoding,
-      );
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const headerSize = readVarintFast(full, 0);
-    const st0 = readVarintFast(full, lastVarintLen);
-    return decodeSingleField(full, fullView, st0, headerSize, encoding);
-  }
-
-  function readCellRowid(
-    payloadStart: number,
-    payloadSize: number,
-  ): number | null {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      let hdrPos = payloadStart + lastVarintLen;
-      const headerEnd = payloadStart + headerSize;
-      let lastSt = 0;
-      while (hdrPos < headerEnd) {
-        lastSt = readVarintFast(bytes, hdrPos);
-        hdrPos += lastVarintLen;
-      }
-      const lastLen = serialTypeByteLen(lastSt);
-      const rowidVal = decodeSingleField(
-        bytes,
-        view,
-        lastSt,
-        payloadStart + payloadSize - lastLen,
-        encoding,
-      );
-      return typeof rowidVal === 'number' ? rowidVal : null;
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const vals = decodeRecordAt(full, fullView, 0, encoding);
-    const last = vals[vals.length - 1];
-    return typeof last === 'number' ? last : null;
-  }
+  const readCellKey = (start: number, size: number) =>
+    readIndexCellKey(bytes, view, header, maxLocalIndex, start, size);
+  const readCellRowid = (start: number, size: number) =>
+    readIndexCellRowid(bytes, view, header, maxLocalIndex, start, size);
 
   function searchPage(pageNum: number) {
     if (aborted || pageNum < 1 || visited.has(pageNum)) return;
@@ -289,13 +297,16 @@ export function findRowidsByIndexRange(
 
   const pageSize = header.pageSize;
   const byteLen = bytes.byteLength;
-  const encoding = header.textEncoding;
   const maxLocalIndex =
     Math.floor(((header.usablePageSize - 12) * 64) / 255) - 23;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const outRowids: number[] = [];
   const visited = new Set<number>();
   let aborted = false;
+  const readCellKey = (start: number, size: number) =>
+    readIndexCellKey(bytes, view, header, maxLocalIndex, start, size);
+  const readCellRowid = (start: number, size: number) =>
+    readIndexCellRowid(bytes, view, header, maxLocalIndex, start, size);
 
   function meetsMin(key: CellValue): boolean {
     if (minKey === null) return key !== null;
@@ -307,76 +318,6 @@ export function findRowidsByIndexRange(
     if (maxKey === null) return true;
     const c = compareIndexKey(key, maxKey);
     return maxInclusive ? c <= 0 : c < 0;
-  }
-
-  function readCellKey(payloadStart: number, payloadSize: number): CellValue {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      const hdrPos = payloadStart + lastVarintLen;
-      const st0 = readVarintFast(bytes, hdrPos);
-      return decodeSingleField(
-        bytes,
-        view,
-        st0,
-        payloadStart + headerSize,
-        encoding,
-      );
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const headerSize = readVarintFast(full, 0);
-    const st0 = readVarintFast(full, lastVarintLen);
-    return decodeSingleField(full, fullView, st0, headerSize, encoding);
-  }
-
-  function readCellRowid(
-    payloadStart: number,
-    payloadSize: number,
-  ): number | null {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      let hdrPos = payloadStart + lastVarintLen;
-      const headerEnd = payloadStart + headerSize;
-      let lastSt = 0;
-      while (hdrPos < headerEnd) {
-        lastSt = readVarintFast(bytes, hdrPos);
-        hdrPos += lastVarintLen;
-      }
-      const lastLen = serialTypeByteLen(lastSt);
-      const rowidVal = decodeSingleField(
-        bytes,
-        view,
-        lastSt,
-        payloadStart + payloadSize - lastLen,
-        encoding,
-      );
-      return typeof rowidVal === 'number' ? rowidVal : null;
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const vals = decodeRecordAt(full, fullView, 0, encoding);
-    const last = vals[vals.length - 1];
-    return typeof last === 'number' ? last : null;
   }
 
   function searchPage(pageNum: number) {
@@ -525,41 +466,12 @@ export function findIndexKeyExtreme(
   if (indexRootPage < 1) return undefined;
   const pageSize = header.pageSize;
   const byteLen = bytes.byteLength;
-  const encoding = header.textEncoding;
   const maxLocalIndex =
     Math.floor(((header.usablePageSize - 12) * 64) / 255) - 23;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const visited = new Set<number>();
-
-  function readCellKey(payloadStart: number, payloadSize: number): CellValue {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      const hdrPos = payloadStart + lastVarintLen;
-      const st0 = readVarintFast(bytes, hdrPos);
-      return decodeSingleField(
-        bytes,
-        view,
-        st0,
-        payloadStart + headerSize,
-        encoding,
-      );
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const headerSize = readVarintFast(full, 0);
-    const st0 = readVarintFast(full, lastVarintLen);
-    return decodeSingleField(full, fullView, st0, headerSize, encoding);
-  }
+  const readCellKey = (start: number, size: number) =>
+    readIndexCellKey(bytes, view, header, maxLocalIndex, start, size);
 
   function traverseMax(pageNum: number): CellValue | undefined {
     if (pageNum < 1 || visited.has(pageNum)) return undefined;
@@ -708,7 +620,6 @@ export function readIndexBTreeSlice(
   if (indexRootPage < 1 || limit <= 0) return [];
   const pageSize = header.pageSize;
   const byteLen = bytes.byteLength;
-  const encoding = header.textEncoding;
   const maxLocalIndex =
     Math.floor(((header.usablePageSize - 12) * 64) / 255) - 23;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -716,46 +627,8 @@ export function readIndexBTreeSlice(
   const visited = new Set<number>();
   let skipped = 0;
   let aborted = false;
-
-  function readCellRowid(
-    payloadStart: number,
-    payloadSize: number,
-  ): number | null {
-    if (payloadSize <= maxLocalIndex) {
-      const headerSize = readVarintFast(bytes, payloadStart);
-      let hdrPos = payloadStart + lastVarintLen;
-      const headerEnd = payloadStart + headerSize;
-      let lastSt = 0;
-      while (hdrPos < headerEnd) {
-        lastSt = readVarintFast(bytes, hdrPos);
-        hdrPos += lastVarintLen;
-      }
-      const lastLen = serialTypeByteLen(lastSt);
-      const rowidVal = decodeSingleField(
-        bytes,
-        view,
-        lastSt,
-        payloadStart + payloadSize - lastLen,
-        encoding,
-      );
-      return typeof rowidVal === 'number' ? rowidVal : null;
-    }
-    const full = readIndexOverflowPayload(
-      bytes,
-      view,
-      header,
-      payloadStart,
-      payloadSize,
-    );
-    const fullView = new DataView(
-      full.buffer,
-      full.byteOffset,
-      full.byteLength,
-    );
-    const vals = decodeRecordAt(full, fullView, 0, encoding);
-    const last = vals[vals.length - 1];
-    return typeof last === 'number' ? last : null;
-  }
+  const readCellRowid = (start: number, size: number) =>
+    readIndexCellRowid(bytes, view, header, maxLocalIndex, start, size);
 
   function emitCell(payloadStart: number, payloadSize: number) {
     if (skipped < offset) {

@@ -440,11 +440,7 @@ const IS_LITTLE_ENDIAN = (() => {
   return new Uint8Array(u16.buffer)[0] === 0x02;
 })();
 
-export function writeFloat64BE(
-  target: Uint8Array,
-  offset: number,
-  val: number,
-): void {
+function writeFloat64BE(target: Uint8Array, offset: number, val: number): void {
   F64_SCRATCH[0] = val;
   if (IS_LITTLE_ENDIAN) {
     target[offset] = F64_BYTES[7];
@@ -488,7 +484,6 @@ export const COL_HINT_ANY = 5;
 let encSerialTypes = new Int32Array(256);
 let encBodyBuf = new Uint8Array(8192);
 let encBodyView = new DataView(encBodyBuf.buffer);
-let encOutBuf = new Uint8Array(8192);
 
 function ensureEncBodyCapacity(needed: number): void {
   if (needed <= encBodyBuf.byteLength) return;
@@ -498,13 +493,6 @@ function ensureEncBodyCapacity(needed: number): void {
   grown.set(encBodyBuf);
   encBodyBuf = grown;
   encBodyView = new DataView(encBodyBuf.buffer);
-}
-
-function ensureEncOutCapacity(needed: number): void {
-  if (needed <= encOutBuf.byteLength) return;
-  let nextSize = encOutBuf.byteLength * 2;
-  while (nextSize < needed) nextSize *= 2;
-  encOutBuf = new Uint8Array(nextSize);
 }
 
 let preparedHeaderSize = 0;
@@ -974,20 +962,6 @@ export function writePreparedRecordInto(
     outPos += bodyPos;
   }
   return outPos;
-}
-
-/**
- * Encodes an array of CellValues into a reusable module-level scratch buffer.
- * Callers must consume or copy `buf.subarray(0, len)` before the next call.
- */
-export function encodeRecordIntoScratch(
-  values: CellValue[],
-  rowidAliasIdx = -1,
-): { buf: Uint8Array; len: number } {
-  const totalLen = prepareEncodedRecord(values, rowidAliasIdx);
-  ensureEncOutCapacity(totalLen);
-  writePreparedRecordInto(encOutBuf, 0);
-  return { buf: encOutBuf, len: totalLen };
 }
 
 /**

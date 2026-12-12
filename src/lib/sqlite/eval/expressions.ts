@@ -34,7 +34,7 @@ import {
 import { evalJsonArrow } from './jsonFunctions';
 import { evalScalarFunc, globMatch, likeMatch } from './scalarFunctions';
 
-export const AGG_FUNCS = new Set([
+const AGG_FUNCS = new Set([
   'COUNT',
   'SUM',
   'AVG',
@@ -983,6 +983,96 @@ export function subqueryNeedsOuter(
   };
 
   return checkStmt(stmt);
+}
+
+export function collectReferencedColumns(
+  expr: Expr,
+  sources: CompiledSource[],
+  onCol: (srcIdx: number, colIdx: number) => void,
+): void {
+  switch (expr.kind) {
+    case 'column': {
+      const ref = resolveColumnRef(expr.table, expr.name, sources);
+      if (ref && ref.kind === 'source') onCol(ref.srcIdx, ref.colIdx);
+      break;
+    }
+    case 'unary':
+    case 'isNull':
+    case 'cast':
+    case 'collate':
+      collectReferencedColumns(expr.expr, sources, onCol);
+      break;
+    case 'inSubquery':
+      collectReferencedColumns(expr.expr, sources, onCol);
+      collectSubqueryCols(expr.query, sources, (c) =>
+        onCol(c.srcIdx, c.colIdx),
+      );
+      break;
+    case 'subquery':
+    case 'exists':
+      collectSubqueryCols(expr.query, sources, (c) =>
+        onCol(c.srcIdx, c.colIdx),
+      );
+      break;
+    case 'binary':
+      collectReferencedColumns(expr.left, sources, onCol);
+      collectReferencedColumns(expr.right, sources, onCol);
+      if (expr.escape) collectReferencedColumns(expr.escape, sources, onCol);
+      break;
+    case 'between':
+      collectReferencedColumns(expr.expr, sources, onCol);
+      collectReferencedColumns(expr.low, sources, onCol);
+      collectReferencedColumns(expr.high, sources, onCol);
+      break;
+    case 'inList':
+      collectReferencedColumns(expr.expr, sources, onCol);
+      for (const item of expr.list)
+        collectReferencedColumns(item, sources, onCol);
+      break;
+    case 'rowValue':
+      for (const item of expr.items)
+        collectReferencedColumns(item, sources, onCol);
+      break;
+    case 'func':
+      for (const a of expr.args) collectReferencedColumns(a, sources, onCol);
+      if (expr.filter) collectReferencedColumns(expr.filter, sources, onCol);
+      if (expr.over) {
+        for (const p of expr.over.partitionBy)
+          collectReferencedColumns(p, sources, onCol);
+        for (const o of expr.over.orderBy)
+          collectReferencedColumns(o.expr, sources, onCol);
+      }
+      break;
+    case 'case':
+      if (expr.baseExpr)
+        collectReferencedColumns(expr.baseExpr, sources, onCol);
+      for (const w of expr.whens) {
+        collectReferencedColumns(w.cond, sources, onCol);
+        collectReferencedColumns(w.then, sources, onCol);
+      }
+      if (expr.elseExpr)
+        collectReferencedColumns(expr.elseExpr, sources, onCol);
+      break;
+  }
+}
+
+export function buildColMask(
+  neededCols: Iterable<number>,
+  colCount: number,
+): { colMask: Uint8Array; maxCol: number } | undefined {
+  if (colCount <= 0) return undefined;
+  const colMask = new Uint8Array(colCount);
+  let count = 0;
+  let maxCol = -1;
+  for (const c of neededCols) {
+    if (c >= 0 && c < colCount && colMask[c] === 0) {
+      colMask[c] = 1;
+      count++;
+      if (c > maxCol) maxCol = c;
+    }
+  }
+  if (count >= colCount) return undefined;
+  return { colMask, maxCol };
 }
 
 export function collectSubqueryCols(

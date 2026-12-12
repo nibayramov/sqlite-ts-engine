@@ -6,7 +6,7 @@ import type {
   QueryResult,
   SQLQueryBindings,
 } from '../lib/sqlite';
-import { splitSqlStatements } from '../lib/sqlSplit';
+import { splitSqlStatements } from '../lib/sqlite/sql/tokenizer';
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

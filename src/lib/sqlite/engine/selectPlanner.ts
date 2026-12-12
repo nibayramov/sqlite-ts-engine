@@ -13,11 +13,12 @@ import type {
   RowScope,
   RowTuple,
 } from '../core/types';
-import { compareValues, isTruthy } from '../core/values';
+import { isTruthy } from '../core/values';
 import { compileTupleExpr } from '../eval/compiler';
 import {
+  buildColMask,
   collectExprSources,
-  collectSubqueryCols,
+  collectReferencedColumns,
   defaultColumnLabel,
   evalExpr,
   hasAggregate,
@@ -30,7 +31,10 @@ import { getRowidAliasIndex } from '../schema/constraints';
 import type { Expr, SelectStatement, TableRef } from '../sql/ast';
 import { getOrBuildPkIndex } from './constraintsEnforcer';
 import { executeJoins, type LoadedSourceRows } from './joinExecutor';
-import { tryMatchCachedTableIndex } from './secondaryIndex';
+import {
+  extractColumnRangeBounds,
+  tryMatchCachedTableIndex,
+} from './secondaryIndex';
 import type {
   EngineContext,
   ExternalKeyFilter,
@@ -339,83 +343,14 @@ export function prepareSelectTuples(
 
   const neededColsBySource = new Map<number, Set<number>>();
   const collectUsedCols = (expr: Expr) => {
-    switch (expr.kind) {
-      case 'column': {
-        const ref = resolveColumnRef(expr.table, expr.name, sources);
-        if (ref && ref.kind === 'source') {
-          let s = neededColsBySource.get(ref.srcIdx);
-          if (!s) {
-            s = new Set<number>();
-            neededColsBySource.set(ref.srcIdx, s);
-          }
-          s.add(ref.colIdx);
-        }
-        break;
+    collectReferencedColumns(expr, sources, (srcIdx, colIdx) => {
+      let s = neededColsBySource.get(srcIdx);
+      if (!s) {
+        s = new Set<number>();
+        neededColsBySource.set(srcIdx, s);
       }
-      case 'unary':
-      case 'isNull':
-      case 'cast':
-        collectUsedCols(expr.expr);
-        break;
-      case 'inSubquery':
-        collectUsedCols(expr.expr);
-        collectSubqueryCols(expr.query, sources, (ref) => {
-          let s = neededColsBySource.get(ref.srcIdx);
-          if (!s) {
-            s = new Set<number>();
-            neededColsBySource.set(ref.srcIdx, s);
-          }
-          s.add(ref.colIdx);
-        });
-        break;
-      case 'subquery':
-      case 'exists':
-        collectSubqueryCols(expr.query, sources, (ref) => {
-          let s = neededColsBySource.get(ref.srcIdx);
-          if (!s) {
-            s = new Set<number>();
-            neededColsBySource.set(ref.srcIdx, s);
-          }
-          s.add(ref.colIdx);
-        });
-        break;
-      case 'binary':
-        collectUsedCols(expr.left);
-        collectUsedCols(expr.right);
-        if (expr.escape) collectUsedCols(expr.escape);
-        break;
-      case 'between':
-        collectUsedCols(expr.expr);
-        collectUsedCols(expr.low);
-        collectUsedCols(expr.high);
-        break;
-      case 'inList':
-        collectUsedCols(expr.expr);
-        for (const it of expr.list) collectUsedCols(it);
-        break;
-      case 'case':
-        if (expr.baseExpr) collectUsedCols(expr.baseExpr);
-        for (const w of expr.whens) {
-          collectUsedCols(w.cond);
-          collectUsedCols(w.then);
-        }
-        if (expr.elseExpr) collectUsedCols(expr.elseExpr);
-        break;
-      case 'rowValue':
-        for (const it of expr.items) collectUsedCols(it);
-        break;
-      case 'collate':
-        collectUsedCols(expr.expr);
-        break;
-      case 'func':
-        for (const a of expr.args) collectUsedCols(a);
-        if (expr.filter) collectUsedCols(expr.filter);
-        if (expr.over) {
-          for (const p of expr.over.partitionBy) collectUsedCols(p);
-          for (const o of expr.over.orderBy) collectUsedCols(o.expr);
-        }
-        break;
-    }
+      s.add(colIdx);
+    });
   };
   for (let i = 0; i < expandedItems.length; i++) {
     if (!projectedOutputIndices || projectedOutputIndices.has(i)) {
@@ -653,18 +588,9 @@ export function prepareSelectTuples(
         const colInfos = ctx.getTableColumns(master.name);
         const colCount = colInfos.length;
         const rowidAliasIdx = getRowidAliasIndex(colInfos);
-        let colMask: Uint8Array | undefined;
-        let maxNeededCol: number | undefined;
-        if (colCount > 0 && neededSet.size < colCount) {
-          colMask = new Uint8Array(colCount);
-          maxNeededCol = -1;
-          for (const c of neededSet) {
-            if (c >= 0 && c < colCount) {
-              colMask[c] = 1;
-              if (c > maxNeededCol) maxNeededCol = c;
-            }
-          }
-        }
+        const maskInfo = buildColMask(neededSet, colCount);
+        const colMask = maskInfo?.colMask;
+        const maxNeededCol = maskInfo?.maxCol;
         const extFilters = externalKeyFilters?.get(0);
         let primaryFilter:
           | { colIdx: number; allowedKeys: Set<CellValue> }
@@ -769,18 +695,9 @@ export function prepareSelectTuples(
           const colInfos = ctx.getTableColumns(master.name);
           const colCount = colInfos.length;
           const rowidAliasIdx = getRowidAliasIndex(colInfos);
-          let colMask: Uint8Array | undefined;
-          let maxNeededCol: number | undefined;
-          if (colCount > 0 && neededSet.size < colCount) {
-            colMask = new Uint8Array(colCount);
-            maxNeededCol = -1;
-            for (const c of neededSet) {
-              if (c >= 0 && c < colCount) {
-                colMask[c] = 1;
-                if (c > maxNeededCol) maxNeededCol = c;
-              }
-            }
-          }
+          const maskInfo = buildColMask(neededSet, colCount);
+          const colMask = maskInfo?.colMask;
+          const maxNeededCol = maskInfo?.maxCol;
           if (
             litFlt.colIdx === rowidAliasIdx &&
             litFlt.allNonNegInts &&
@@ -872,132 +789,19 @@ export function prepareSelectTuples(
           }
         } else {
           // Try B-Tree range scan (>, >=, <, <=, BETWEEN) on rowid PK or secondary index
-          const singleSrc = [sources[srcIdx]];
-          const rangeMap = new Map<
-            number,
-            {
-              minVal: CellValue | null;
-              minInc: boolean;
-              maxVal: CellValue | null;
-              maxInc: boolean;
-            }
-          >();
-          const updateBound = (
-            colIdx: number,
-            isMin: boolean,
-            val: CellValue,
-            inc: boolean,
-          ) => {
-            if (val === null) return;
-            let entry = rangeMap.get(colIdx);
-            if (!entry) {
-              entry = {
-                minVal: null,
-                minInc: true,
-                maxVal: null,
-                maxInc: true,
-              };
-              rangeMap.set(colIdx, entry);
-            }
-            if (isMin) {
-              if (
-                entry.minVal === null ||
-                compareValues(val, entry.minVal) > 0 ||
-                (compareValues(val, entry.minVal) === 0 && !inc)
-              ) {
-                entry.minVal = val;
-                entry.minInc = inc;
-              }
-            } else {
-              if (
-                entry.maxVal === null ||
-                compareValues(val, entry.maxVal) < 0 ||
-                (compareValues(val, entry.maxVal) === 0 && !inc)
-              ) {
-                entry.maxVal = val;
-                entry.maxInc = inc;
-              }
-            }
-          };
-
-          for (let i = 0; i < exprs.length; i++) {
-            const e = exprs[i];
-            if (
-              e.kind === 'between' &&
-              !e.negated &&
-              e.expr.kind === 'column' &&
-              isConstantExpr(e.low) &&
-              isConstantExpr(e.high)
-            ) {
-              const ref = resolveColumnRef(
-                e.expr.table,
-                e.expr.name,
-                singleSrc,
-              );
-              if (ref && ref.kind === 'source') {
-                const lo = evalExpr(e.low, {}, undefined, execSubquery);
-                const hi = evalExpr(e.high, {}, undefined, execSubquery);
-                if (lo !== null) updateBound(ref.colIdx, true, lo, true);
-                if (hi !== null) updateBound(ref.colIdx, false, hi, true);
-              }
-            } else if (
-              e.kind === 'binary' &&
-              (e.op === '>' || e.op === '>=' || e.op === '<' || e.op === '<=')
-            ) {
-              if (e.left.kind === 'column' && isConstantExpr(e.right)) {
-                const ref = resolveColumnRef(
-                  e.left.table,
-                  e.left.name,
-                  singleSrc,
-                );
-                if (ref && ref.kind === 'source') {
-                  const v = evalExpr(e.right, {}, undefined, execSubquery);
-                  if (v !== null) {
-                    updateBound(
-                      ref.colIdx,
-                      e.op === '>' || e.op === '>=',
-                      v,
-                      e.op === '>=' || e.op === '<=',
-                    );
-                  }
-                }
-              } else if (e.right.kind === 'column' && isConstantExpr(e.left)) {
-                const ref = resolveColumnRef(
-                  e.right.table,
-                  e.right.name,
-                  singleSrc,
-                );
-                if (ref && ref.kind === 'source') {
-                  const v = evalExpr(e.left, {}, undefined, execSubquery);
-                  if (v !== null) {
-                    updateBound(
-                      ref.colIdx,
-                      e.op === '<' || e.op === '<=',
-                      v,
-                      e.op === '<=' || e.op === '>=',
-                    );
-                  }
-                }
-              }
-            }
-          }
+          const { rangeMap } = extractColumnRangeBounds(
+            exprs,
+            [sources[srcIdx]],
+            execSubquery,
+          );
 
           if (rangeMap.size > 0) {
             const colInfos = ctx.getTableColumns(master.name);
             const colCount = colInfos.length;
             const rowidAliasIdx = getRowidAliasIndex(colInfos);
-            let colMask: Uint8Array | undefined;
-            let maxNeededCol: number | undefined;
-            if (colCount > 0 && neededSet.size < colCount) {
-              colMask = new Uint8Array(colCount);
-              maxNeededCol = -1;
-              for (const c of neededSet) {
-                if (c >= 0 && c < colCount) {
-                  colMask[c] = 1;
-                  if (c > maxNeededCol) maxNeededCol = c;
-                }
-              }
-            }
+            const maskInfo = buildColMask(neededSet, colCount);
+            const colMask = maskInfo?.colMask;
+            const maxNeededCol = maskInfo?.maxCol;
 
             const pkRange =
               rowidAliasIdx >= 0 ? rangeMap.get(rowidAliasIdx) : undefined;
@@ -1284,18 +1088,9 @@ export function prepareSelectTuples(
           const colInfos = ctx.getTableColumns(master.name);
           const colCount = colInfos.length;
           const rowidAliasIdx = getRowidAliasIndex(colInfos);
-          let colMask: Uint8Array | undefined;
-          let maxNeededCol: number | undefined;
-          if (colCount > 0 && neededSet.size < colCount) {
-            colMask = new Uint8Array(colCount);
-            maxNeededCol = -1;
-            for (const c of neededSet) {
-              if (c >= 0 && c < colCount) {
-                colMask[c] = 1;
-                if (c > maxNeededCol) maxNeededCol = c;
-              }
-            }
-          }
+          const maskInfo = buildColMask(neededSet, colCount);
+          const colMask = maskInfo?.colMask;
+          const maxNeededCol = maskInfo?.maxCol;
           const f0 = filters[0];
           let rows: CellValue[][] | null = null;
           if (f0.allowedKeys.size > 0 && f0.allowedKeys.size <= 64) {
@@ -1548,18 +1343,9 @@ export function prepareSelectTuples(
                 const rowidAliasIdx0 = getRowidAliasIndex(colInfos0);
                 const neededSet0 =
                   neededColsBySource.get(0) ?? new Set<number>();
-                let colMask0: Uint8Array | undefined;
-                let maxNeededCol0: number | undefined;
-                if (colCount0 > 0 && neededSet0.size < colCount0) {
-                  colMask0 = new Uint8Array(colCount0);
-                  maxNeededCol0 = -1;
-                  for (const c of neededSet0) {
-                    if (c >= 0 && c < colCount0) {
-                      colMask0[c] = 1;
-                      if (c > maxNeededCol0) maxNeededCol0 = c;
-                    }
-                  }
-                }
+                const maskInfo0 = buildColMask(neededSet0, colCount0);
+                const colMask0 = maskInfo0?.colMask;
+                const maxNeededCol0 = maskInfo0?.maxCol;
 
                 const flts0 = sourceKeyFilters.get(0);
                 const primaryFCol0 =

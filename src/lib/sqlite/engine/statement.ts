@@ -14,6 +14,7 @@ import {
   type SqliteAffinity,
   UTF8_ENCODER,
 } from '../core/values';
+import { toJsFunctionArg as convertCellValue } from '../eval/customFunctions';
 import { defaultColumnLabel, parseDefaultLiteral } from '../eval/expressions';
 import { getRowidAliasIndex } from '../schema/constraints';
 import type {
@@ -113,102 +114,33 @@ type PreparedFastPlan = FastInsertPlan | FastPkSelectPlan | FastRangeSelectPlan;
 const PARAM_SENTINEL_PREFIX = '__SQLITE_P_';
 const PARAM_SENTINEL_SUFFIX = '__';
 
-function extractParamTemplate(sql: string): {
+function buildParamTemplate(
+  sql: string,
+  parsed: ParsedSqlParams,
+): {
   templateSql: string;
   slots: ParamSlot[];
 } {
-  const slots: ParamSlot[] = [];
-  let posIdx = 0;
+  const tokens = parsed.tokens;
+  if (tokens.length === 0) return { templateSql: sql, slots: [] };
+  const slots: ParamSlot[] = new Array(tokens.length);
   let out = '';
-  let i = 0;
-  const len = sql.length;
-  let inSingle = false;
-  let inDouble = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-
-  while (i < len) {
-    const ch = sql[i];
-    const next = sql[i + 1];
-
-    if (inLineComment) {
-      out += ch;
-      if (ch === '\n') inLineComment = false;
-      i++;
-      continue;
-    }
-    if (inBlockComment) {
-      out += ch;
-      if (ch === '*' && next === '/') {
-        out += next;
-        i += 2;
-        inBlockComment = false;
-        continue;
-      }
-      i++;
-      continue;
-    }
-    if (!inSingle && !inDouble && ch === '-' && next === '-') {
-      inLineComment = true;
-      out += '--';
-      i += 2;
-      continue;
-    }
-    if (!inSingle && !inDouble && ch === '/' && next === '*') {
-      inBlockComment = true;
-      out += '/*';
-      i += 2;
-      continue;
-    }
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-      out += ch;
-      i++;
-      continue;
-    }
-
-    if (!inSingle && !inDouble) {
-      if (ch === '?') {
-        let j = i + 1;
-        while (j < len && /[0-9]/.test(sql[j])) j++;
-        const slotIdx = slots.length;
-        if (j > i + 1) {
-          slots.push({ kind: 'pos', idx: Number(sql.slice(i + 1, j)) - 1 });
-          i = j;
-        } else {
-          slots.push({ kind: 'pos', idx: posIdx++ });
-          i++;
-        }
-        out += `'${PARAM_SENTINEL_PREFIX}${slotIdx}${PARAM_SENTINEL_SUFFIX}'`;
-        continue;
-      }
-      if (
-        (ch === '$' || ch === ':' || ch === '@') &&
-        i + 1 < len &&
-        /[A-Za-z_]/.test(sql[i + 1])
-      ) {
-        let j = i + 1;
-        while (j < len && /[A-Za-z0-9_$]/.test(sql[j])) j++;
-        const fullKey = sql.slice(i, j);
-        const bareKey = sql.slice(i + 1, j);
-        const slotIdx = slots.length;
-        slots.push({ kind: 'named', fullKey, bareKey });
-        out += `'${PARAM_SENTINEL_PREFIX}${slotIdx}${PARAM_SENTINEL_SUFFIX}'`;
-        i = j;
-        continue;
-      }
-    }
-
-    out += ch;
-    i++;
+  let cursor = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    out += sql.slice(cursor, tok.start);
+    slots[i] =
+      tok.kind === 'named'
+        ? {
+            kind: 'named',
+            fullKey: tok.fullKey ?? '',
+            bareKey: tok.bareKey ?? '',
+          }
+        : { kind: 'pos', idx: tok.index - 1 };
+    out += `'${PARAM_SENTINEL_PREFIX}${i}${PARAM_SENTINEL_SUFFIX}'`;
+    cursor = tok.end;
   }
-
+  out += sql.slice(cursor);
   return { templateSql: out, slots };
 }
 
@@ -302,24 +234,6 @@ function isReaderAst(ast: AstStatement | null): boolean {
     default:
       return false;
   }
-}
-
-function convertCellValue(
-  val: CellValue,
-  safeIntegers: boolean,
-): string | bigint | number | Uint8Array | null {
-  if (val === null || val === undefined) return null;
-  if (val instanceof Uint8Array) return val;
-  if (typeof val === 'bigint') {
-    return safeIntegers ? val : Number(val);
-  }
-  if (typeof val === 'number') {
-    if (safeIntegers && Number.isInteger(val) && !Object.is(val, -0)) {
-      return BigInt(val);
-    }
-    return val;
-  }
-  return val;
 }
 
 function cellToRawBytes(val: CellValue): Uint8Array | null {
@@ -461,7 +375,10 @@ export class Statement<
   private ensureParsedTemplate(): AstStatement | null {
     if (this.parsedTemplateStmt !== undefined) return this.parsedTemplateStmt;
     try {
-      const { templateSql, slots } = extractParamTemplate(this.sql);
+      const { templateSql, slots } = buildParamTemplate(
+        this.sql,
+        this.parsedParams,
+      );
       this.paramSlots = slots;
       const tokens = tokenize(templateSql);
       this.parsedTemplateStmt = new SqlParser(

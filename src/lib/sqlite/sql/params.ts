@@ -198,10 +198,7 @@ function isPlainBindingsObject(val: unknown): val is Record<string, unknown> {
   return true;
 }
 
-export function formatSqlParamLiteral(
-  val: unknown,
-  safeIntegers: boolean,
-): string {
+function formatSqlParamLiteral(val: unknown, safeIntegers: boolean): string {
   if (val === null || val === undefined) return 'NULL';
   if (typeof val === 'boolean') return val ? '1' : '0';
   if (typeof val === 'number') {

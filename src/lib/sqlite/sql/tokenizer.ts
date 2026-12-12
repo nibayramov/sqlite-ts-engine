@@ -270,7 +270,8 @@ export function tokenize(sql: string): Token[] {
 }
 
 /**
- * Splits a multi-statement SQL string by top-level semicolons (respecting quotes and comments).
+ * Splits a multi-statement SQL string by top-level semicolons while respecting
+ * quoted strings/identifiers, comments, and CREATE TRIGGER ... BEGIN ... END blocks.
  */
 export function splitSqlStatements(sql: string): string[] {
   // Fast path: 0 semicolons, or a single trailing semicolon at the very end
@@ -284,68 +285,92 @@ export function splitSqlStatements(sql: string): string[] {
     return trimmed ? [trimmed] : [];
   }
 
-  const parts: string[] = [];
+  const statements: string[] = [];
   let start = 0;
-  let inSingle = false;
-  let inDouble = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  const n = sql.length;
+  let i = 0;
+  let triggerDepth = 0;
+  const len = sql.length;
 
-  for (let i = 0; i < n; i++) {
-    const c = sql.charCodeAt(i);
+  while (i < len) {
+    const ch = sql[i];
+    const next = i + 1 < len ? sql[i + 1] : '';
 
-    if (inLineComment) {
-      if (c === 10) inLineComment = false;
+    // Line comment
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < len && sql[i] !== '\n') i++;
       continue;
     }
-    if (inBlockComment) {
-      if (c === 42 && i + 1 < n && sql.charCodeAt(i + 1) === 47) {
-        i++;
-        inBlockComment = false;
-      }
+
+    // Block comment
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i + 1 < len && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i = Math.min(len, i + 2);
       continue;
     }
-    if (!inSingle && !inDouble) {
-      if (c === 45 && i + 1 < n && sql.charCodeAt(i + 1) === 45) {
-        inLineComment = true;
-        i++;
-        continue;
-      }
-      if (c === 47 && i + 1 < n && sql.charCodeAt(i + 1) === 42) {
-        inBlockComment = true;
-        i++;
-        continue;
-      }
-    }
-    if (c === 39 && !inDouble) {
-      inSingle = !inSingle;
-      continue;
-    }
-    if (c === 34 && !inSingle) {
-      inDouble = !inDouble;
-      continue;
-    }
-    if (c === 59 && !inSingle && !inDouble) {
-      const trimmedCur = sql.slice(start, i).trim();
-      if (/^\s*CREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TRIGGER\b/i.test(trimmedCur)) {
-        const cleanedNoStrings = trimmedCur
-          .replace(/'(?:''|[^'])*'/g, "''")
-          .replace(/"(?:""|[^"])*"/g, '""');
-        const hasBegin = /\bBEGIN\b/i.test(cleanedNoStrings);
-        const endsWithEnd = /\bEND\s*$/i.test(cleanedNoStrings);
-        if (hasBegin && !endsWithEnd) {
-          continue;
+
+    // Quoted literal or identifier ('...', "...", `...`)
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      i++;
+      while (i < len) {
+        if (sql[i] === quote) {
+          if (sql[i + 1] === quote) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
         }
+        i++;
       }
-      if (trimmedCur) parts.push(trimmedCur);
+      continue;
+    }
+
+    // Bracket identifier ([...])
+    if (ch === '[') {
+      i++;
+      while (i < len && sql[i] !== ']') i++;
+      if (i < len) i++;
+      continue;
+    }
+
+    // Track BEGIN ... END inside triggers so internal semicolons don't split the trigger
+    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_') {
+      const wordStart = i;
+      i++;
+      while (
+        i < len &&
+        ((sql[i] >= 'A' && sql[i] <= 'Z') ||
+          (sql[i] >= 'a' && sql[i] <= 'z') ||
+          (sql[i] >= '0' && sql[i] <= '9') ||
+          sql[i] === '_')
+      ) {
+        i++;
+      }
+      const word = sql.slice(wordStart, i).toUpperCase();
+      if (word === 'BEGIN') {
+        const prefix = sql.slice(start, wordStart).toUpperCase();
+        if (/\bCREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b/.test(prefix)) {
+          triggerDepth++;
+        }
+      } else if (word === 'END' && triggerDepth > 0) {
+        triggerDepth--;
+      }
+      continue;
+    }
+
+    if (ch === ';' && triggerDepth === 0) {
+      const part = sql.slice(start, i).trim();
+      if (part.length > 0) statements.push(part);
       start = i + 1;
     }
+
+    i++;
   }
 
-  if (start < n) {
-    const tail = sql.slice(start).trim();
-    if (tail) parts.push(tail);
-  }
-  return parts;
+  const tail = sql.slice(start).trim();
+  if (tail.length > 0) statements.push(tail);
+  return statements;
 }
