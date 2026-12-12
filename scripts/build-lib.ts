@@ -1,4 +1,4 @@
-import { rm } from 'node:fs/promises';
+import { copyFile, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
@@ -49,4 +49,49 @@ if (tsc.exitCode !== 0) {
   process.exit(tsc.exitCode);
 }
 
-console.log('Built library bundles and TypeScript declarations into dist-lib/');
+const rootPkg = JSON.parse(
+  await readFile(join(root, 'package.json'), 'utf8'),
+) as {
+  name: string;
+  version: string;
+  description: string;
+  keywords?: string[];
+  license?: string;
+};
+
+const libPkg = {
+  name: rootPkg.name,
+  version: rootPkg.version,
+  description: rootPkg.description,
+  keywords: rootPkg.keywords,
+  license: rootPkg.license,
+  type: 'module',
+  sideEffects: false,
+  main: './index.js',
+  types: './index.d.ts',
+  exports: {
+    '.': {
+      types: './index.d.ts',
+      import: './index.js',
+    },
+    './node': {
+      types: './node.d.ts',
+      import: './node.js',
+    },
+    './browser': {
+      types: './browser.d.ts',
+      import: './browser.js',
+    },
+  },
+};
+
+await writeFile(
+  join(outDir, 'package.json'),
+  `${JSON.stringify(libPkg, null, 2)}\n`,
+);
+await copyFile(join(root, 'README.md'), join(outDir, 'README.md'));
+await copyFile(join(root, 'LICENSE'), join(outDir, 'LICENSE'));
+
+console.log(
+  'Built publishable library package (bundles, declarations, package.json) into dist-lib/',
+);

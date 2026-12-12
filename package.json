@@ -18,24 +18,6 @@
   "license": "MIT",
   "private": true,
   "type": "module",
-  "sideEffects": false,
-  "exports": {
-    ".": {
-      "types": "./dist-lib/index.d.ts",
-      "import": "./dist-lib/index.js"
-    },
-    "./node": {
-      "types": "./dist-lib/node.d.ts",
-      "import": "./dist-lib/node.js"
-    },
-    "./browser": {
-      "types": "./dist-lib/browser.d.ts",
-      "import": "./dist-lib/browser.js"
-    }
-  },
-  "files": [
-    "dist-lib"
-  ],
   "scripts": {
     "dev": "bun x --bun vite",
     "build": "bun x --bun vite build",
