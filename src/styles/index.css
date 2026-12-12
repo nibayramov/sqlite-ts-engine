@@ -52,6 +52,10 @@
     @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-border bg-bg px-3.5 py-2 text-[13px] font-medium text-text transition-colors hover:border-border-strong hover:bg-bg-hover focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-45;
   }
 
+  .btn-danger {
+    @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md bg-danger px-3.5 py-2 text-[13px] font-medium text-text-on-accent transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-danger disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
   .btn-sm {
     @apply px-2.5 py-1 text-xs;
   }

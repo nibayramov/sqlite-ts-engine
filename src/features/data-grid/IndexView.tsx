@@ -20,6 +20,7 @@ import {
   runActiveSql,
   selectSchemaObject,
 } from '../../stores/workspaceStore';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 
 interface IndexViewProps {
   item: SchemaItem;
@@ -35,15 +36,6 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
     setCopied(false);
     setConfirmDrop(false);
   }, [item.name]);
-
-  useEffect(() => {
-    if (!confirmDrop) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConfirmDrop(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmDrop]);
 
   const targetTable = useMemo(() => {
     if (!item.tableName) return undefined;
@@ -84,13 +76,17 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
   }, [item.name]);
 
   const handleDropIndex = useCallback(async () => {
-    setConfirmDrop(false);
     const nextSchema = await dropSchemaObject('index', item.name);
+    setConfirmDrop(false);
     if (nextSchema) {
       pushToast('success', `Dropped index "${item.name}"`);
       reconcileSelectedObject(nextSchema, targetTable?.name);
     }
   }, [item.name, targetTable?.name]);
+
+  const handleCancelDrop = useCallback(() => {
+    setConfirmDrop(false);
+  }, []);
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
@@ -135,26 +131,15 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
             <Code2 size={13} />
             <span>PRAGMA index_info</span>
           </button>
-          {confirmDrop ? (
-            <button
-              type="button"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-md border-0 bg-danger px-2.5 py-1 text-xs font-semibold text-text-on-accent"
-              onClick={() => void handleDropIndex()}
-            >
-              <Trash2 size={12} />
-              <span>Confirm Drop?</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn-secondary btn-sm hover:border-danger-border hover:bg-danger-bg hover:text-danger"
-              onClick={() => setConfirmDrop(true)}
-              title={`Drop index ${item.name}`}
-            >
-              <Trash2 size={13} />
-              <span>Drop</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-secondary btn-sm hover:border-danger-border hover:bg-danger-bg hover:text-danger"
+            onClick={() => setConfirmDrop(true)}
+            title={`Drop index ${item.name}`}
+          >
+            <Trash2 size={13} />
+            <span>Drop</span>
+          </button>
         </div>
       </div>
 
@@ -342,6 +327,33 @@ export const IndexView = memo(function IndexView({ item }: IndexViewProps) {
           </section>
         </div>
       </div>
+
+      {confirmDrop && (
+        <ConfirmDialog
+          title={
+            <>
+              <Trash2 size={15} className="text-danger" />
+              <span>Drop index</span>
+            </>
+          }
+          description={
+            <>
+              Are you sure you want to drop index <code>{item.name}</code>
+              {targetTable ? (
+                <>
+                  {' '}
+                  on <code>{targetTable.name}</code>
+                </>
+              ) : null}
+              ? This action cannot be undone.
+            </>
+          }
+          confirmLabel="Drop Index"
+          confirmingLabel="Dropping..."
+          onConfirm={handleDropIndex}
+          onCancel={handleCancelDrop}
+        />
+      )}
     </div>
   );
 });

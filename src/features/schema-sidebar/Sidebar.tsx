@@ -13,14 +13,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import {
-  memo,
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import type { SchemaItem } from 'sqlite-ts-engine';
 import { useStore } from '../../stores/createStore';
 import { dbStore, dropSchemaObject } from '../../stores/dbStore';
@@ -36,61 +29,36 @@ import {
   selectSchemaObject,
   workspaceStore,
 } from '../../stores/workspaceStore';
+import { ConfirmDialog } from '../../ui/ConfirmDialog';
 
 const TABLE_ICON = <Table2 size={14} />;
 const VIEW_ICON = <Eye size={14} />;
 const INDEX_ICON = <ListTree size={14} />;
 const TRIGGER_ICON = <Zap size={14} />;
 
-function DropConfirmButton({
-  kind,
-  name,
-  dropKey,
-  isConfirming,
-  onRequestConfirmDrop,
-  onConfirmDrop,
-}: {
-  kind: 'table' | 'view' | 'index';
+type DroppableKind = 'table' | 'view' | 'index';
+
+interface PendingDrop {
+  kind: DroppableKind;
   name: string;
-  dropKey: string;
-  isConfirming: boolean;
-  onRequestConfirmDrop: (dropKey: string) => void;
-  onConfirmDrop: (kind: 'table' | 'view' | 'index', name: string) => void;
-}) {
-  if (isConfirming) {
-    return (
-      <button
-        type="button"
-        className="cursor-pointer rounded border-0 bg-danger px-1.5 py-0.5 text-[11px] font-semibold text-text-on-accent"
-        onClick={() => onConfirmDrop(kind, name)}
-      >
-        Drop?
-      </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
-      title={`Drop ${kind} ${name}`}
-      onClick={() => onRequestConfirmDrop(dropKey)}
-    >
-      <Trash2 size={12} />
-    </button>
-  );
+  rowCount?: number;
 }
+
+const DROP_LABELS: Record<DroppableKind, string> = {
+  table: 'Drop Table',
+  view: 'Drop View',
+  index: 'Drop Index',
+};
 
 interface SchemaItemRowProps {
   item: SchemaItem;
   icon: React.ReactNode;
   browsable: boolean;
-  sectionKind: 'table' | 'view' | 'index' | 'other';
+  sectionKind: DroppableKind | 'other';
   isSelected: boolean;
   isExpanded: boolean;
-  isConfirming: boolean;
   onToggleExpand: (name: string) => void;
-  onRequestConfirmDrop: (dropKey: string) => void;
-  onConfirmDrop: (kind: 'table' | 'view' | 'index', name: string) => void;
+  onRequestDrop: (pending: PendingDrop) => void;
 }
 
 const SchemaItemRow = memo(function SchemaItemRow({
@@ -100,10 +68,8 @@ const SchemaItemRow = memo(function SchemaItemRow({
   sectionKind,
   isSelected,
   isExpanded,
-  isConfirming,
   onToggleExpand,
-  onRequestConfirmDrop,
-  onConfirmDrop,
+  onRequestDrop,
 }: SchemaItemRowProps) {
   const hasColumns = Boolean(item.columns && item.columns.length > 0);
   const hasIndexDetails =
@@ -112,7 +78,6 @@ const SchemaItemRow = memo(function SchemaItemRow({
       item.tableName || (item.indexColumns && item.indexColumns.length > 0),
     );
   const isExpandable = hasColumns || hasIndexDetails;
-  const dropKey = `${item.type}:${item.name}`;
 
   return (
     <li>
@@ -174,14 +139,20 @@ const SchemaItemRow = memo(function SchemaItemRow({
               >
                 <Columns3 size={12} />
               </button>
-              <DropConfirmButton
-                kind="table"
-                name={item.name}
-                dropKey={dropKey}
-                isConfirming={isConfirming}
-                onRequestConfirmDrop={onRequestConfirmDrop}
-                onConfirmDrop={onConfirmDrop}
-              />
+              <button
+                type="button"
+                className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                title={`Drop table ${item.name}`}
+                onClick={() =>
+                  onRequestDrop({
+                    kind: 'table',
+                    name: item.name,
+                    rowCount: item.rowCount,
+                  })
+                }
+              >
+                <Trash2 size={12} />
+              </button>
             </div>
           )}
           {sectionKind === 'view' && (
@@ -194,31 +165,31 @@ const SchemaItemRow = memo(function SchemaItemRow({
               >
                 <Code2 size={12} />
               </button>
-              <DropConfirmButton
-                kind="view"
-                name={item.name}
-                dropKey={dropKey}
-                isConfirming={isConfirming}
-                onRequestConfirmDrop={onRequestConfirmDrop}
-                onConfirmDrop={onConfirmDrop}
-              />
+              <button
+                type="button"
+                className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                title={`Drop view ${item.name}`}
+                onClick={() => onRequestDrop({ kind: 'view', name: item.name })}
+              >
+                <Trash2 size={12} />
+              </button>
             </div>
           )}
           {sectionKind === 'index' && (
             <>
-              <div
-                className={`${isConfirming ? 'inline-flex' : 'hidden group-hover:inline-flex'} items-center gap-0.5`}
-              >
-                <DropConfirmButton
-                  kind="index"
-                  name={item.name}
-                  dropKey={dropKey}
-                  isConfirming={isConfirming}
-                  onRequestConfirmDrop={onRequestConfirmDrop}
-                  onConfirmDrop={onConfirmDrop}
-                />
+              <div className="hidden items-center gap-0.5 group-hover:inline-flex">
+                <button
+                  type="button"
+                  className="icon-btn-tiny hover:bg-danger-bg hover:text-danger"
+                  title={`Drop index ${item.name}`}
+                  onClick={() =>
+                    onRequestDrop({ kind: 'index', name: item.name })
+                  }
+                >
+                  <Trash2 size={12} />
+                </button>
               </div>
-              {item.unique && !isConfirming && (
+              {item.unique && (
                 <span
                   className="rounded-sm border border-accent-border bg-accent-soft px-1 font-mono text-[10px] leading-tight text-accent group-hover:hidden"
                   title="Unique index"
@@ -333,18 +304,9 @@ export const Sidebar = memo(function Sidebar() {
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>(
     {},
   );
-  const [confirmDrop, setConfirmDrop] = useState<string | null>(null);
+  const [pendingDrop, setPendingDrop] = useState<PendingDrop | null>(null);
   const [filterText, setFilterText] = useState('');
   const deferredFilter = useDeferredValue(filterText);
-
-  useEffect(() => {
-    if (!confirmDrop) return;
-    const handleReset = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setConfirmDrop(null);
-    };
-    window.addEventListener('keydown', handleReset);
-    return () => window.removeEventListener('keydown', handleReset);
-  }, [confirmDrop]);
 
   const { tables, views, indexes, triggers, totalMatches } = useMemo(() => {
     const q = deferredFilter.trim().toLowerCase();
@@ -383,23 +345,26 @@ export const Sidebar = memo(function Sidebar() {
     setExpandedItems((prev) => ({ ...prev, [name]: !prev[name] }));
   }, []);
 
-  const handleDrop = useCallback(
-    async (kind: 'table' | 'view' | 'index', name: string) => {
-      setConfirmDrop(null);
-      const nextSchema = await dropSchemaObject(kind, name);
-      if (nextSchema) {
-        reconcileSelectedObject(nextSchema);
-      }
-    },
-    [],
-  );
+  const handleConfirmDrop = useCallback(async () => {
+    if (!pendingDrop) return;
+    const { kind, name } = pendingDrop;
+    const nextSchema = await dropSchemaObject(kind, name);
+    setPendingDrop(null);
+    if (nextSchema) {
+      reconcileSelectedObject(nextSchema);
+    }
+  }, [pendingDrop]);
+
+  const handleCancelDrop = useCallback(() => {
+    setPendingDrop(null);
+  }, []);
 
   const renderSection = (
     title: string,
     items: SchemaItem[],
     icon: React.ReactNode,
     browsable: boolean,
-    sectionKind: 'table' | 'view' | 'index' | 'other',
+    sectionKind: DroppableKind | 'other',
   ) => {
     if (items.length === 0) return null;
 
@@ -421,10 +386,8 @@ export const Sidebar = memo(function Sidebar() {
               sectionKind={sectionKind}
               isSelected={selectedObject === item.name}
               isExpanded={Boolean(expandedItems[item.name])}
-              isConfirming={confirmDrop === `${item.type}:${item.name}`}
               onToggleExpand={handleToggleExpand}
-              onRequestConfirmDrop={setConfirmDrop}
-              onConfirmDrop={handleDrop}
+              onRequestDrop={setPendingDrop}
             />
           ))}
         </ul>
@@ -503,6 +466,37 @@ export const Sidebar = memo(function Sidebar() {
           </>
         )}
       </div>
+
+      {pendingDrop && (
+        <ConfirmDialog
+          title={
+            <>
+              <Trash2 size={15} className="text-danger" />
+              <span>Drop {pendingDrop.kind}</span>
+            </>
+          }
+          description={
+            pendingDrop.kind === 'table' ? (
+              <>
+                Are you sure you want to drop table{' '}
+                <code>{pendingDrop.name}</code>?{' '}
+                {pendingDrop.rowCount !== undefined
+                  ? `All ${pendingDrop.rowCount.toLocaleString()} row${pendingDrop.rowCount === 1 ? '' : 's'} in this table will be permanently deleted.`
+                  : 'All rows in this table will be permanently deleted.'}
+              </>
+            ) : (
+              <>
+                Are you sure you want to drop {pendingDrop.kind}{' '}
+                <code>{pendingDrop.name}</code>? This action cannot be undone.
+              </>
+            )
+          }
+          confirmLabel={DROP_LABELS[pendingDrop.kind]}
+          confirmingLabel="Dropping..."
+          onConfirm={handleConfirmDrop}
+          onCancel={handleCancelDrop}
+        />
+      )}
     </aside>
   );
 });
