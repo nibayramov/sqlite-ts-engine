@@ -8,20 +8,24 @@ import type {
 import { compareCellForSort } from './core/values';
 import { Database } from './engine/database';
 
+/** Deserialize a SQLite 3 binary buffer into an in-memory `Database` instance. */
 export async function openDatabaseFromBytes(
   bytes: Uint8Array,
 ): Promise<Database> {
   return Database.deserialize(bytes);
 }
 
+/** Create a new empty in-memory `Database` instance. */
 export function createEmptyDatabase(): Database {
   return new Database(':memory:');
 }
 
+/** Return all user tables, views, indexes, and triggers in the database schema. */
 export function readSchema(db: Database): SchemaItem[] {
   return db.getSchema();
 }
 
+/** Execute one or more semicolon-separated SQL statements and return each statement's result set. */
 export function executeSql(db: Database, sql: string): QueryResult[] {
   db.assertOpen();
   return db.execRaw(sql);
@@ -38,6 +42,10 @@ interface PageIndexCacheEntry {
 
 const pageIndexCache = new WeakMap<Database, PageIndexCacheEntry>();
 
+/**
+ * Query a single paginated slice of a table or view with optional full-row search
+ * and column sorting, using B-Tree fast paths and Top-K heaps where possible.
+ */
 export function queryTablePage(
   db: Database,
   tableName: string,

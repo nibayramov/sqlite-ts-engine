@@ -2,11 +2,16 @@
  * SQLite error class matching `bun:sqlite`'s `SQLiteError`.
  */
 export class SQLiteError extends Error {
+  /** Always `'SQLiteError'`. */
   override readonly name = 'SQLiteError' as const;
+  /** Numeric SQLite result or extended result code (e.g. `1`, `2067`). */
   errno: number;
+  /** Symbolic SQLite error code name (e.g. `'SQLITE_CONSTRAINT_UNIQUE'`), if available. */
   code?: string;
+  /** Zero-based byte offset in the SQL string where a syntax error occurred, or `-1` if unknown. */
   readonly byteOffset: number;
 
+  /** Create a new `SQLiteError` with a message and optional SQLite error metadata. */
   constructor(message: string, errno = 1, code?: string, byteOffset = -1) {
     super(message);
     this.errno = errno;

@@ -1,3 +1,4 @@
+/** Contiguous byte range to overwrite during an incremental page-level save. */
 export interface PageWrite {
   /** Byte offset from the start of the SQLite file. */
   offset: number;
@@ -5,6 +6,7 @@ export interface PageWrite {
   bytes: Uint8Array;
 }
 
+/** Pluggable persistence backend for loading and saving SQLite binary bytes. */
 export interface SqliteStorageAdapter {
   /** Load raw SQLite binary bytes, or return null if no database exists yet. */
   load(): Promise<Uint8Array | null>;
@@ -26,6 +28,7 @@ export interface SqliteStorageAdapter {
   remove?(): Promise<void>;
 }
 
+/** Configuration options for opening a `PersistentSqliteDatabase`. */
 export interface OpenPersistentOptions {
   /** Create a new empty database when storage does not exist yet. Default: true. */
   create?: boolean;

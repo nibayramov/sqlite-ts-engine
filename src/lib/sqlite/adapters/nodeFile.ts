@@ -41,6 +41,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** Configuration options for `NodeFileStorageAdapter`. */
 export interface NodeFileStorageOptions {
   /** Max time in ms to wait when acquiring the advisory `.lock` file. Default: 5000. */
   lockTimeoutMs?: number;
@@ -54,11 +55,13 @@ export interface NodeFileStorageOptions {
  * writes (`savePages`) for sub-millisecond incremental saves, and exclusive advisory file locking.
  */
 export class NodeFileStorageAdapter implements SqliteStorageAdapter {
+  /** Target path to the SQLite database file on disk. */
   readonly filePath: string;
   private readonly lockPath: string;
   private readonly lockTimeoutMs: number;
   private readonly staleLockMs: number;
 
+  /** Create a filesystem storage adapter targeting `filePath`. */
   constructor(filePath: string, options: NodeFileStorageOptions = {}) {
     this.filePath = filePath;
     this.lockPath = `${filePath}.lock`;
@@ -66,6 +69,7 @@ export class NodeFileStorageAdapter implements SqliteStorageAdapter {
     this.staleLockMs = options.staleLockMs ?? 30_000;
   }
 
+  /** Read the database file from disk, returning `null` if it does not exist. */
   async load(): Promise<Uint8Array | null> {
     try {
       const buf = await readFile(this.filePath);
@@ -76,6 +80,7 @@ export class NodeFileStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Atomically persist `bytes` to disk via a temporary file, `fsync`, and rename. */
   async save(bytes: Uint8Array): Promise<void> {
     const dir = dirname(this.filePath);
     await mkdir(dir, { recursive: true });
@@ -200,6 +205,7 @@ export class NodeFileStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Return `true` if the database file currently exists on disk. */
   async exists(): Promise<boolean> {
     try {
       await access(this.filePath);
@@ -210,6 +216,7 @@ export class NodeFileStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Delete the database file from disk if it exists. */
   async remove(): Promise<void> {
     try {
       await unlink(this.filePath);

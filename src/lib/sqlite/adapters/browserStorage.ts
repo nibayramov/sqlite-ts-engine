@@ -76,9 +76,11 @@ function defaultOpfsRoot(): Promise<OpfsDirectoryHandleLike> {
 }
 
 abstract class BaseOpfsStorageAdapter implements SqliteStorageAdapter {
+  /** File name stored inside the OPFS root directory. */
   readonly fileName: string;
   protected readonly getRoot: () => Promise<OpfsDirectoryHandleLike>;
 
+  /** Create an OPFS storage adapter for `fileName`, with an optional custom OPFS directory resolver. */
   constructor(
     fileName: string,
     getRoot?: () => Promise<OpfsDirectoryHandleLike>,
@@ -87,13 +89,17 @@ abstract class BaseOpfsStorageAdapter implements SqliteStorageAdapter {
     this.getRoot = getRoot ?? defaultOpfsRoot;
   }
 
+  /** Load the database bytes from OPFS, returning `null` if missing or empty. */
   abstract load(): Promise<Uint8Array | null>;
+  /** Persist the full SQLite binary bytes to OPFS. */
   abstract save(bytes: Uint8Array): Promise<void>;
 
+  /** Execute `fn` inside an exclusive Web Lock scoped to this OPFS file. */
   withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withWebLock(`browsersqlite:opfs:${this.fileName}`, fn);
   }
 
+  /** Return `true` if the OPFS file exists. */
   async exists(): Promise<boolean> {
     const root = await this.getRoot();
     try {
@@ -105,6 +111,7 @@ abstract class BaseOpfsStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Remove the OPFS file if it exists. */
   async remove(): Promise<void> {
     const root = await this.getRoot();
     try {
@@ -120,6 +127,7 @@ abstract class BaseOpfsStorageAdapter implements SqliteStorageAdapter {
  * on the main thread (uses `createWritable()` + Web Locks across tabs).
  */
 export class OpfsStorageAdapter extends BaseOpfsStorageAdapter {
+  /** Read the SQLite file from OPFS, returning `null` if it does not exist or is empty. */
   async load(): Promise<Uint8Array | null> {
     const root = await this.getRoot();
     try {
@@ -133,6 +141,7 @@ export class OpfsStorageAdapter extends BaseOpfsStorageAdapter {
     }
   }
 
+  /** Write the full SQLite binary bytes to OPFS via `FileSystemWritableFileStream`. */
   async save(bytes: Uint8Array): Promise<void> {
     const root = await this.getRoot();
     const handle = await root.getFileHandle(this.fileName, { create: true });
@@ -167,6 +176,7 @@ export class OpfsSyncStorageAdapter extends BaseOpfsStorageAdapter {
     }
   }
 
+  /** Read the SQLite file synchronously through `FileSystemSyncAccessHandle`. */
   async load(): Promise<Uint8Array | null> {
     const access = await this.openSyncHandle(false);
     if (!access) return null;
@@ -181,6 +191,7 @@ export class OpfsSyncStorageAdapter extends BaseOpfsStorageAdapter {
     }
   }
 
+  /** Truncate, write, and flush the full SQLite binary bytes via `FileSystemSyncAccessHandle`. */
   async save(bytes: Uint8Array): Promise<void> {
     const access = await this.openSyncHandle(true);
     if (!access) {
@@ -197,6 +208,7 @@ export class OpfsSyncStorageAdapter extends BaseOpfsStorageAdapter {
     }
   }
 
+  /** Apply random-access 4 KB page writes directly at their file offsets and flush. */
   async savePages(
     writes: PageWrite[],
     expectedTotalBytes: number,
@@ -225,9 +237,13 @@ export class OpfsSyncStorageAdapter extends BaseOpfsStorageAdapter {
   }
 }
 
+/** Configuration options for `IndexedDbStorageAdapter`. */
 export interface IndexedDbStorageOptions {
+  /** IndexedDB database name. Default: `'browsersqlite_storage'`. */
   dbName?: string;
+  /** IndexedDB object store name. Default: `'databases'`. */
   storeName?: string;
+  /** Custom `IDBFactory` instance (defaults to `globalThis.indexedDB`). */
   idb?: IDBFactory;
 }
 
@@ -235,11 +251,15 @@ export interface IndexedDbStorageOptions {
  * Browser IndexedDB adapter for universal SQLite persistence across all browsers.
  */
 export class IndexedDbStorageAdapter implements SqliteStorageAdapter {
+  /** Record key identifying this SQLite database inside the object store. */
   readonly key: string;
+  /** IndexedDB database name. */
   readonly dbName: string;
+  /** IndexedDB object store name. */
   readonly storeName: string;
   private readonly idbFactory: IDBFactory | undefined;
 
+  /** Create an IndexedDB storage adapter for the database stored under `key`. */
   constructor(key: string, options: IndexedDbStorageOptions = {}) {
     this.key = key;
     this.dbName = options.dbName ?? 'browsersqlite_storage';
@@ -270,6 +290,7 @@ export class IndexedDbStorageAdapter implements SqliteStorageAdapter {
     });
   }
 
+  /** Load the stored SQLite binary bytes from IndexedDB, or `null` if absent. */
   async load(): Promise<Uint8Array | null> {
     const db = await this.openIdb();
     try {
@@ -295,6 +316,7 @@ export class IndexedDbStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Persist the full SQLite binary bytes to IndexedDB under `this.key`. */
   async save(bytes: Uint8Array): Promise<void> {
     const db = await this.openIdb();
     try {
@@ -315,15 +337,18 @@ export class IndexedDbStorageAdapter implements SqliteStorageAdapter {
     }
   }
 
+  /** Execute `fn` inside an exclusive Web Lock scoped to this IndexedDB key. */
   withLock<T>(fn: () => Promise<T>): Promise<T> {
     return withWebLock(`browsersqlite:idb:${this.dbName}:${this.key}`, fn);
   }
 
+  /** Return `true` if a non-empty database entry exists in IndexedDB. */
   async exists(): Promise<boolean> {
     const data = await this.load();
     return data !== null;
   }
 
+  /** Delete the stored database entry from IndexedDB if it exists. */
   async remove(): Promise<void> {
     const db = await this.openIdb();
     try {
@@ -343,8 +368,11 @@ export class IndexedDbStorageAdapter implements SqliteStorageAdapter {
   }
 }
 
+/** Configuration options for selecting and configuring a browser persistence adapter. */
 export interface BrowserStorageOptions extends IndexedDbStorageOptions {
+  /** Preferred storage backend (`'opfs'`, `'opfs-sync'` for Dedicated Workers, or `'indexeddb'`). Default: `'opfs'`. */
   prefer?: 'opfs' | 'opfs-sync' | 'indexeddb';
+  /** Optional custom OPFS root directory resolver (defaults to `navigator.storage.getDirectory()`). */
   opfsRoot?: () => Promise<OpfsDirectoryHandleLike>;
 }
 

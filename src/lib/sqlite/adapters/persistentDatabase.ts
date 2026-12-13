@@ -8,9 +8,15 @@ import { Database } from '../engine/database';
 import type { Statement } from '../engine/statement';
 import type { OpenPersistentOptions, SqliteStorageAdapter } from './types';
 
+/**
+ * High-level wrapper pairing an in-memory `Database` with an async `SqliteStorageAdapter`
+ * for automatic or manual persistence, page-level incremental saves, and locking.
+ */
 export class PersistentSqliteDatabase {
   private _db: Database;
+  /** Backing storage adapter used to load and persist database bytes. */
   readonly adapter: SqliteStorageAdapter;
+  /** Whether this database was opened in read-only mode. */
   readonly readonly: boolean;
   private readonly autoSave: boolean;
   private readonly autoSaveDebounceMs: number;
@@ -34,6 +40,10 @@ export class PersistentSqliteDatabase {
     this.persistedByteLength = persistedByteLength;
   }
 
+  /**
+   * Load an existing SQLite database from `adapter`, or create a new empty one
+   * when `options.create` is `true` (default).
+   */
   static async open(
     adapter: SqliteStorageAdapter,
     options: OpenPersistentOptions = {},
@@ -60,10 +70,12 @@ export class PersistentSqliteDatabase {
     );
   }
 
+  /** Underlying in-memory `Database` instance. */
   get db(): Database {
     return this._db;
   }
 
+  /** Whether there are unsaved in-memory modifications pending persistence. */
   get isDirty(): boolean {
     return this._db.isDirty;
   }
@@ -74,6 +86,7 @@ export class PersistentSqliteDatabase {
     }
   }
 
+  /** Execute one or more raw SQL statements and schedule an auto-save if enabled. */
   exec(sql: string): QueryResult[] {
     this.assertOpen();
     const res = this._db.execRaw(sql);
@@ -88,6 +101,7 @@ export class PersistentSqliteDatabase {
     return res;
   }
 
+  /** Execute a parameterized SQL statement, returning change counts and scheduling an auto-save if enabled. */
   run<ParamsType extends SQLQueryBindings[]>(
     sql: string,
     ...params: ParamsType
@@ -105,6 +119,7 @@ export class PersistentSqliteDatabase {
     return res;
   }
 
+  /** Compile an uncached prepared `Statement` on the underlying database. */
   prepare<
     ReturnType = unknown,
     ParamsType extends
@@ -121,6 +136,7 @@ export class PersistentSqliteDatabase {
     return this._db.prepare(sql, params);
   }
 
+  /** Compile or retrieve a cached prepared `Statement` on the underlying database. */
   query<
     ReturnType = unknown,
     ParamsType extends
@@ -136,6 +152,7 @@ export class PersistentSqliteDatabase {
     return this._db.query(sql);
   }
 
+  /** Wrap `fn` in a SQLite transaction and trigger auto-save on commit if enabled. */
   transaction<T extends (...args: never[]) => unknown>(fn: T): T {
     this.assertOpen();
     const wrapped = this._db.transaction(fn);
@@ -154,16 +171,19 @@ export class PersistentSqliteDatabase {
     } as T;
   }
 
+  /** Return all user tables, views, indexes, and triggers in the database schema. */
   getSchema(): SchemaItem[] {
     this.assertOpen();
     return this._db.getSchema();
   }
 
+  /** Serialize the current database state into a SQLite 3 binary buffer. */
   serialize(): Uint8Array {
     this.assertOpen();
     return this._db.serialize();
   }
 
+  /** Export the database as a `Uint8Array`, optionally forcing a full B-Tree rebuild. */
   exportBytes(forceFullRebuild = false): Uint8Array {
     this.assertOpen();
     return this._db.exportBytes(forceFullRebuild);

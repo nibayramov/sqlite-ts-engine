@@ -274,6 +274,10 @@ function inferRuntimeColumnType(val: CellValue): ColumnTypeName {
   return null;
 }
 
+/**
+ * Prepared SQL statement matching `bun:sqlite`'s `Statement` API.
+ * Obtain instances via `Database.prepare()` or `Database.query()`.
+ */
 export class Statement<
   ReturnType = unknown,
   ParamsType extends SQLQueryBindings[] = SQLQueryBindings[],
@@ -297,6 +301,7 @@ export class Statement<
   private fastPlan: PreparedFastPlan | null = null;
   private fastPlanCheckedVersion = -1;
 
+  /** Self-reference provided for `bun:sqlite` compatibility. */
   readonly native: this;
 
   constructor(
@@ -996,6 +1001,7 @@ export class Statement<
     return obj as ReturnType;
   }
 
+  /** Execute the statement and return all matching rows as plain objects (or instances of the class set via `as()`). */
   all(...params: ParamsType): ReturnType[] {
     this.assertActive();
     if (!this.host.isStrict) {
@@ -1049,6 +1055,7 @@ export class Statement<
     return out;
   }
 
+  /** Execute the statement and return the first matching row, or `null` if no rows match. */
   get(...params: ParamsType): ReturnType | null {
     this.assertActive();
     if (!this.host.isStrict) {
@@ -1088,6 +1095,7 @@ export class Statement<
     return this.buildRowObject(res.columns, res.values[0]);
   }
 
+  /** Execute the statement and return all matching rows as arrays of column values. */
   values(
     ...params: ParamsType
   ): Array<Array<string | bigint | number | Uint8Array | null>> {
@@ -1185,6 +1193,7 @@ export class Statement<
     return out;
   }
 
+  /** Execute the statement and return all matching rows with each non-null cell encoded as a `Uint8Array`. */
   raw(...params: ParamsType): Array<Array<Uint8Array | null>> {
     const res = this.executeInternal(params);
     const rows = res.values;
@@ -1200,6 +1209,7 @@ export class Statement<
     return out;
   }
 
+  /** Execute the statement and return `{ changes, lastInsertRowid }`. */
   run(...params: ParamsType): Changes {
     this.assertActive();
     if (
@@ -1308,6 +1318,7 @@ export class Statement<
     };
   }
 
+  /** Execute the statement and return an iterator yielding each matching row object. */
   iterate(...params: ParamsType): IterableIterator<ReturnType> {
     const res = this.executeInternal(params);
     const myGen = this._cursorGeneration;
@@ -1350,6 +1361,7 @@ export class Statement<
     return iterator;
   }
 
+  /** Iterate over result rows using the previously bound parameters (or none). */
   [Symbol.iterator](): IterableIterator<ReturnType> {
     return this.iterate(...([] as unknown as ParamsType));
   }
@@ -1511,6 +1523,7 @@ export class Statement<
     return { names, declared };
   }
 
+  /** Result column names returned by this statement (empty array for non-reader statements). */
   get columnNames(): string[] {
     this.assertActive();
     if (!this._reader) return [];
@@ -1529,25 +1542,30 @@ export class Statement<
     return res.columns.slice();
   }
 
+  /** Number of parameter placeholders expected by this statement. */
   get paramsCount(): number {
     this.assertActive();
     return this.parsedParams.paramsCount;
   }
 
+  /** Whether this statement produces result rows (e.g. `SELECT`, `PRAGMA`, or `RETURNING`). */
   get reader(): boolean {
     this.assertActive();
     return this._reader;
   }
 
+  /** Whether this statement does not modify the database. */
   get readonly(): boolean {
     this.assertActive();
     return this._readonly;
   }
 
+  /** Whether this statement has been finalized and can no longer be executed. */
   get isFinalized(): boolean {
     return this._finalized;
   }
 
+  /** Runtime SQLite storage classes of the first result row (read-only statements only). */
   get columnTypes(): Array<ColumnTypeName> {
     this.assertActive();
     if (!this._readonly) {
@@ -1575,6 +1593,7 @@ export class Statement<
     return firstRow.map(inferRuntimeColumnType);
   }
 
+  /** Declared column types from table definitions for each result column, or `null` for expressions. */
   get declaredTypes(): Array<string | null> {
     this.assertActive();
     if (!this._reader) return [];
@@ -1583,6 +1602,7 @@ export class Statement<
     return this.columnNames.map(() => null);
   }
 
+  /** Enable or disable returning 64-bit integers as `bigint` for this statement, or read the current setting. */
   safeIntegers(enabled: boolean): this;
   safeIntegers(): boolean;
   safeIntegers(enabled?: boolean): this | boolean {
@@ -1594,6 +1614,7 @@ export class Statement<
     return this;
   }
 
+  /** Map returned row objects onto `Class.prototype` without invoking the constructor. */
   as<T = unknown>(
     Class: new (...args: never[]) => T,
   ): Statement<T, ParamsType> {
@@ -1605,16 +1626,19 @@ export class Statement<
     return this as unknown as Statement<T, ParamsType>;
   }
 
+  /** Release this prepared statement so it can no longer be executed. */
   finalize(): void {
     this._finalized = true;
     this._cursorGeneration++;
     this.fastPlan = null;
   }
 
+  /** Dispose the statement by finalizing it (supports `using` declarations). */
   [Symbol.dispose](): void {
     this.finalize();
   }
 
+  /** Return the expanded SQL string with the most recently bound parameters substituted. */
   toString(): string {
     if (this._finalized) return '';
     try {
@@ -1627,6 +1651,7 @@ export class Statement<
     }
   }
 
+  /** Serialize statement metadata for `JSON.stringify()`. */
   toJSON(): {
     sql: string;
     isFinalized: boolean;

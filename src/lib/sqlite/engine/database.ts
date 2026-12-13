@@ -119,9 +119,13 @@ import type {
 } from './types';
 import { getViewColumnInfos, getViewColumnNames } from './viewPlanner';
 
+/** Synchronous filesystem callbacks used by `Database` when opened with a file path. */
 export interface SyncFileHooks {
+  /** Return `true` if a file exists at `path`. */
   existsSync(path: string): boolean;
+  /** Synchronously read all bytes from `path`. */
   readFileSync(path: string): Uint8Array;
+  /** Synchronously persist `bytes` to `path` (atomically when supported). */
   writeFileSync(path: string, bytes: Uint8Array): void;
 }
 
@@ -267,10 +271,18 @@ function isWriteSqlStatement(sql: string): boolean {
   }
 }
 
+/**
+ * Pure TypeScript SQLite 3 database engine with a `bun:sqlite`-compatible API.
+ * Supports in-memory databases, binary SQLite 3 deserialization/serialization,
+ * and synchronous file persistence when `./node` hooks are registered.
+ */
 export class Database implements EngineContext, Disposable {
+  /** Maximum number of compiled `Statement` instances retained in the LRU `query()` cache. */
   static MAX_QUERY_CACHE_SIZE = 20;
 
+  /** Database filename passed at open time (`':memory:'` for in-memory databases). */
   readonly filename: string;
+  /** Unique numeric connection handle for this `Database` instance. */
   readonly handle: number;
 
   // EngineContext state
@@ -347,6 +359,10 @@ export class Database implements EngineContext, Disposable {
   private readonly funcRegistry: CustomFunctionRegistry;
   private readonly stmtHost: StatementHost;
 
+  /**
+   * Open a new SQLite database from a file path, `':memory:'`, or an existing binary buffer.
+   * Accepts either `DatabaseOptions` or a bitmask of `constants.SQLITE_OPEN_*` flags.
+   */
   constructor(
     filename?: string | ArrayBufferView | ArrayBufferLike,
     options?: number | DatabaseOptions,
@@ -518,10 +534,12 @@ export class Database implements EngineContext, Disposable {
     };
   }
 
+  /** Open a `Database` connection (alias for `new Database(filename, options)`). */
   static open(filename?: string, options?: number | DatabaseOptions): Database {
     return new Database(filename, options);
   }
 
+  /** Deserialize a SQLite 3 binary buffer into an in-memory `Database` instance. */
   static deserialize(
     serialized: ArrayBufferView | ArrayBufferLike,
     isReadOnly?: boolean,
@@ -543,10 +561,12 @@ export class Database implements EngineContext, Disposable {
     return new Database(serialized, opts);
   }
 
+  /** Create a new empty in-memory `Database` instance. */
   static createEmpty(): Database {
     return new Database(':memory:');
   }
 
+  /** No-op compatibility stub for `bun:sqlite`'s `Database.setCustomSQLite()`; always returns `false`. */
   static setCustomSQLite(_path: string): boolean {
     return false;
   }
@@ -1050,6 +1070,7 @@ export class Database implements EngineContext, Disposable {
   // Schema & Fast Table/View Pagination Methods
   // --------------------------------------------------------------------------
 
+  /** Return all user tables, views, indexes, and triggers in the database schema. */
   getSchema(): SchemaItem[] {
     this.assertOpen();
     const typeOrder: Record<string, number> = {
@@ -1554,11 +1575,13 @@ export class Database implements EngineContext, Disposable {
   // bun:sqlite Public API
   // --------------------------------------------------------------------------
 
+  /** Whether the connection is currently inside an active transaction. */
   get inTransaction(): boolean {
     this.assertNotBusy();
     return this.txBaseSnapshot !== null;
   }
 
+  /** Callback invoked whenever a row is inserted into any table, or `null` if unset. */
   get onInsert(): UpdateHook | null {
     return this._onInsert;
   }
@@ -1566,6 +1589,7 @@ export class Database implements EngineContext, Disposable {
     this._onInsert = hook ?? null;
   }
 
+  /** Callback invoked whenever a row is updated in any table, or `null` if unset. */
   get onUpdate(): UpdateHook | null {
     return this._onUpdate;
   }
@@ -1573,6 +1597,7 @@ export class Database implements EngineContext, Disposable {
     this._onUpdate = hook ?? null;
   }
 
+  /** Callback invoked whenever a row is deleted from any table, or `null` if unset. */
   get onDelete(): UpdateHook | null {
     return this._onDelete;
   }
@@ -1580,6 +1605,7 @@ export class Database implements EngineContext, Disposable {
     this._onDelete = hook ?? null;
   }
 
+  /** Execute one or more SQL statements with optional parameter bindings and return `{ changes, lastInsertRowid }`. */
   run<ParamsType extends SQLQueryBindings[]>(
     sql: string,
     ...bindings: ParamsType
@@ -1637,6 +1663,7 @@ export class Database implements EngineContext, Disposable {
     return { changes: totalChanges, lastInsertRowid };
   }
 
+  /** Alias for `run()`; executes one or more SQL statements with optional parameter bindings. */
   exec<ParamsType extends SQLQueryBindings[]>(
     sql: string,
     ...bindings: ParamsType
@@ -1644,6 +1671,7 @@ export class Database implements EngineContext, Disposable {
     return this.run(sql, ...bindings);
   }
 
+  /** Compile a new uncached prepared `Statement`, optionally pre-binding initial parameters. */
   prepare<
     ReturnType = unknown,
     ParamsType extends
@@ -1673,6 +1701,7 @@ export class Database implements EngineContext, Disposable {
     return stmt;
   }
 
+  /** Compile or retrieve a cached prepared `Statement` from the connection's LRU query cache. */
   query<
     ReturnType = unknown,
     ParamsType extends
@@ -1718,6 +1747,7 @@ export class Database implements EngineContext, Disposable {
     return stmt;
   }
 
+  /** Finalize and evict all statements currently stored in the `query()` LRU cache. */
   clearQueryCache(): void {
     this.assertNotBusy();
     for (const stmt of this.queryCache.values()) {
@@ -1726,6 +1756,10 @@ export class Database implements EngineContext, Disposable {
     this.queryCache.clear();
   }
 
+  /**
+   * Wrap `insideTransaction` in a SQLite transaction (or nested savepoint) that commits on
+   * success and rolls back if an error is thrown. Exposes `.deferred`, `.immediate`, and `.exclusive` runners.
+   */
   transaction<A extends unknown[], T>(
     insideTransaction: (...args: A) => T,
   ): {
@@ -1817,6 +1851,7 @@ export class Database implements EngineContext, Disposable {
     return fn;
   }
 
+  /** Register a custom JavaScript scalar SQL function callable from queries on this connection. */
   function(
     name: string,
     fn: BivariantCallback<unknown[], SQLFunctionResult>,
@@ -1865,6 +1900,7 @@ export class Database implements EngineContext, Disposable {
     return this;
   }
 
+  /** Register a custom JavaScript aggregate or window SQL function on this connection. */
   aggregate<T = unknown>(name: string, options: AggregateOptions<T>): this {
     this.assertOpen();
     if (!options || typeof options.step !== 'function') {
@@ -1891,6 +1927,7 @@ export class Database implements EngineContext, Disposable {
     return this;
   }
 
+  /** Compatibility stub for `sqlite3_file_control()`; always returns `SQLITE_NOTFOUND` (`12`). */
   fileControl(op: number, arg?: ArrayBufferView | number | null): number;
   fileControl(
     zDbName: string,
@@ -1906,6 +1943,7 @@ export class Database implements EngineContext, Disposable {
     return 12;
   }
 
+  /** Compatibility stub for `bun:sqlite`'s `loadExtension()`; throws `SQLiteError` in pure-JS mode. */
   loadExtension(extension: string, _entryPoint?: string): void {
     this.assertOpen();
     throw new SQLiteError(
@@ -1962,6 +2000,10 @@ export class Database implements EngineContext, Disposable {
     };
   }
 
+  /**
+   * Export pending changes either as exact 4 KB page-level writes (`kind: 'pages'`),
+   * a full binary snapshot (`kind: 'full'`), or a no-op (`kind: 'clean'`).
+   */
   exportDelta(
     forceFullRebuildOrOptions:
       | boolean
@@ -2068,6 +2110,7 @@ export class Database implements EngineContext, Disposable {
     return { kind: 'full', bytes: fullBytes, totalBytes: fullBytes.byteLength };
   }
 
+  /** Export the database as a spec-compliant SQLite 3 `Uint8Array`, optionally forcing a full B-Tree rebuild. */
   exportBytes(forceFullRebuild = false): Uint8Array {
     return this.exportDelta(forceFullRebuild).bytes;
   }
@@ -2319,6 +2362,7 @@ export class Database implements EngineContext, Disposable {
     return res.bytes;
   }
 
+  /** Serialize the current database state into a SQLite 3 binary `Buffer` (or `Uint8Array` in browsers). */
   serialize(_name?: string): Buffer {
     this.assertOpen();
     const bytes = this.exportBytes();
@@ -2343,6 +2387,7 @@ export class Database implements EngineContext, Disposable {
     this.schemaVersion++;
   }
 
+  /** Close the database connection, flushing pending file writes and finalizing cached statements. */
   close(throwOnError = false): void {
     this.assertNotBusy();
     if (this._closed) return;
@@ -2377,6 +2422,7 @@ export class Database implements EngineContext, Disposable {
     }
   }
 
+  /** Dispose the connection by closing it (supports `using` declarations). */
   [Symbol.dispose](): void {
     this.close(true);
   }
