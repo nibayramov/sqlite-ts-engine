@@ -3,7 +3,50 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SQLite TS — Browser SQLite Studio</title>
+    <title>sqlite-ts-engine — Browser SQLite Viewer & Pure TypeScript SQLite 3 Engine</title>
+    <meta
+      name="description"
+      content="Open, query, and edit .sqlite and .db files directly in your browser with zero uploads and zero WASM. Powered by sqlite-ts-engine, a pure TypeScript SQLite 3 binary engine with a drop-in bun:sqlite API."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://nibayramov.github.io/sqlite-ts-engine/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://nibayramov.github.io/sqlite-ts-engine/" />
+    <meta property="og:title" content="sqlite-ts-engine — Browser SQLite Viewer & Pure TypeScript SQLite 3 Engine" />
+    <meta
+      property="og:description"
+      content="Open, query, and edit SQLite 3 databases locally in the browser with zero WASM and zero uploads. Drop-in bun:sqlite-compatible pure TypeScript engine."
+    />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/nibayramov/sqlite-ts-engine/main/docs/images/social-preview.png"
+    />
+    <meta property="og:image:width" content="1280" />
+    <meta property="og:image:height" content="640" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="sqlite-ts-engine — Browser SQLite Viewer & Pure TypeScript SQLite 3 Engine" />
+    <meta
+      name="twitter:description"
+      content="Zero-WASM pure TypeScript SQLite 3 binary engine and local browser SQLite studio. Drop-in bun:sqlite API for Node.js, Bun, Deno, and browsers."
+    />
+    <meta
+      name="twitter:image"
+      content="https://raw.githubusercontent.com/nibayramov/sqlite-ts-engine/main/docs/images/social-preview.png"
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "sqlite-ts-engine",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, macOS, Linux, Windows",
+        "url": "https://nibayramov.github.io/sqlite-ts-engine/",
+        "codeRepository": "https://github.com/nibayramov/sqlite-ts-engine",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Zero-dependency, pure TypeScript SQLite 3 binary engine and local browser SQLite viewer with a drop-in bun:sqlite-compatible API and zero WASM.",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
     <script>
       try {
         const t = localStorage.getItem('sqlite-lens-theme');
@@ -13,6 +56,12 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main style="max-width:720px;margin:48px auto;font-family:system-ui,sans-serif;padding:0 20px;line-height:1.6">
+        <h1>sqlite-ts-engine — Browser SQLite Viewer &amp; Pure TypeScript SQLite 3 Engine</h1>
+        <p>Open, browse, query, and edit SQLite 3 (.sqlite / .db) files locally in your browser with zero uploads and zero WebAssembly.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

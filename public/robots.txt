@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://nibayramov.github.io/sqlite-ts-engine/sitemap.xml
